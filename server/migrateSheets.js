@@ -184,21 +184,21 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         const r1 = ws[colLetter + '1'] ? String(ws[colLetter + '1'].v || '').trim().toUpperCase() : '';
         const rHeader = ws[colLetter + headerRowIndex] ? String(ws[colLetter + headerRowIndex].v || '').trim().toUpperCase() : '';
 
-        if (!colMap.sku && (rHeader.includes('CODIGO') || rHeader.includes('CÓDIGO') || rHeader === 'COD')) colMap.sku = colLetter;
-        if (!colMap.name && (rHeader.includes('DETALLE') || rHeader.includes('PRODUCTO') || rHeader.includes('DESCRIPCION'))) colMap.name = colLetter;
+        if (!colMap.sku && (rHeader.includes('CODIGO') || rHeader.includes('CÓDIGO') || rHeader === 'COD' || rHeader.includes('SKU'))) colMap.sku = colLetter;
+        if (!colMap.name && (rHeader.includes('DETALLE') || rHeader.includes('PRODUCTO') || rHeader.includes('DESCRIPCION') || rHeader.includes('DESCRIPCIÓN') || rHeader.includes('NOMBRE'))) colMap.name = colLetter;
         if (!colMap.policy && (rHeader.includes('POLIZA') || rHeader.includes('PÓLIZA'))) colMap.policy = colLetter;
         if (!colMap.warehouse && rHeader.includes('BODEGA')) colMap.warehouse = colLetter;
-        if (!colMap.boxes && (rHeader.includes('Q. DE CAJAS') || rHeader.includes('CAJAS'))) colMap.boxes = colLetter;
-        if (!colMap.unitsPerBox && rHeader.includes('POR CAJA')) colMap.unitsPerBox = colLetter;
+        if (!colMap.boxes && (rHeader.includes('Q. DE CAJAS') || rHeader === 'CAJAS' || rHeader.includes('CANT. CAJAS') || rHeader.includes('N° CAJAS'))) colMap.boxes = colLetter;
+        if (!colMap.unitsPerBox && (rHeader.includes('POR CAJA') || rHeader.includes('U/CAJA') || rHeader.includes('U/CJ') || rHeader.includes('UNID X CAJA'))) colMap.unitsPerBox = colLetter;
         if (!colMap.looseUnits && rHeader.includes('SOBRANTE')) colMap.looseUnits = colLetter;
         if (!colMap.totalUnits && (rHeader.includes('SUELTA POR UNIDAD') || rHeader.includes('TOTAL UNID'))) colMap.totalUnits = colLetter;
-        if (!colMap.unit && (rHeader.includes('UN/ MED') || rHeader.includes('UNIDAD') || rHeader === 'UNID')) colMap.unit = colLetter;
+        if (!colMap.unit && (rHeader.includes('UN/ MED') || rHeader.includes('UNIDAD') || rHeader === 'UNID' || rHeader === 'U.M.')) colMap.unit = colLetter;
         if (!colMap.costFob && (rHeader === 'COSTO' || rHeader.includes('COSTO FOB') || rHeader.includes('FOB'))) colMap.costFob = colLetter;
         if (!colMap.percent && (rHeader === '%' || rHeader.includes('ARANCEL') || rHeader.includes('DESCUENTO'))) colMap.percent = colLetter;
         if (!colMap.priceMayor && (rHeader.includes('MAYOR') || (r1.includes('PRECIOS') && !colMap.priceMayor))) colMap.priceMayor = colLetter;
-        if (!colMap.priceCaja && (rHeader.includes('CAJA') && !rHeader.includes('Q.'))) colMap.priceCaja = colLetter;
-        if (!colMap.priceEspecial && rHeader.includes('ESPECIAL')) colMap.priceEspecial = colLetter;
-        if (!colMap.stockActual && (rHeader.includes('STOCK ACTUAL') || rHeader.includes('EXISTENCIA'))) colMap.stockActual = colLetter;
+        if (!colMap.priceCaja && (rHeader.includes('CAJA') && !rHeader.includes('Q.') && !rHeader.includes('POR CAJA') && !rHeader.includes('CAJAS'))) colMap.priceCaja = colLetter;
+        if (!colMap.priceEspecial && (rHeader.includes('ESPECIAL') || rHeader.includes('ESP.'))) colMap.priceEspecial = colLetter;
+        if (!colMap.stockActual && (rHeader.includes('STOCK ACTUAL') || rHeader.includes('STOCK') || rHeader.includes('EXISTENCIA') || rHeader.includes('DISPONIBLE'))) colMap.stockActual = colLetter;
         if (!colMap.weeklySales && (rHeader.includes('SALIDAS SEMANA') || rHeader.includes('SALIDAS'))) colMap.weeklySales = colLetter;
         if (!colMap.reserved && (r1.includes('RESERVA') || rHeader.includes('RESERVA'))) colMap.reserved = colLetter;
         if (!colMap.exchangeRate && (r1.includes('TIPO DE CAMBIO') || rHeader.includes('TIPO DE CAMBIO'))) colMap.exchangeRate = colLetter;
@@ -255,8 +255,12 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         const looseUnits = Math.max(0, Math.round(parseSpanishNumber(getCellVal('looseUnits'))));
         const totalReceived = (boxesCount * unitsPerBox) + looseUnits;
 
-        const rawStock = parseSpanishNumber(getCellVal('stockActual'));
+        const rawStockCell = getCellVal('stockActual');
+        const hasExplicitStockCol = Boolean(colMap.stockActual) && rawStockCell !== '' && rawStockCell !== null && rawStockCell !== undefined;
+        const fallbackUnits = parseSpanishNumber(getCellVal('totalUnits')) || totalReceived;
+        const rawStock = hasExplicitStockCol ? parseSpanishNumber(rawStockCell) : fallbackUnits;
         const currentStock = Math.max(0, Math.round(rawStock));
+        const finalBoxesCount = boxesCount > 0 ? boxesCount : (unitsPerBox > 1 && currentStock > 0 ? Math.floor(currentStock / unitsPerBox) : 0);
         const weeklySales = Math.max(0, Math.round(parseSpanishNumber(getCellVal('weeklySales'))));
         const reservedStock = Math.max(0, Math.round(parseSpanishNumber(getCellVal('reserved'))));
 
@@ -283,7 +287,7 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
           updateProductStmt.run(
             name, category, brand, unit, costFob, discountAmt, landedCost,
             salePrice, priceMayor, priceCaja, priceEspecial, currentStock,
-            boxesCount, unitsPerBox, looseUnits, totalReceived, weeklySales,
+            finalBoxesCount, unitsPerBox, looseUnits, totalReceived, weeklySales,
             reservedStock, exchangeRate, capitalUsd, warehouse, policy, brand,
             entryYear, entryDate, notes, sku
           );
@@ -293,7 +297,7 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
           insertProductStmt.run(
             sku, name, category, brand, unit, costFob, 0, discountAmt, landedCost,
             salePrice, priceMayor, priceCaja, priceEspecial, currentStock, 10,
-            boxesCount, unitsPerBox, looseUnits, totalReceived, weeklySales,
+            finalBoxesCount, unitsPerBox, looseUnits, totalReceived, weeklySales,
             reservedStock, exchangeRate, capitalUsd, warehouse, policy, brand,
             entryYear, entryDate, notes
           );
