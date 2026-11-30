@@ -212,6 +212,35 @@ export default function GoogleSheetsImporterModal({ isOpen, onClose, onImportSuc
     }
   };
 
+  const handleResetStockOrCatalog = async (mode) => {
+    const isDeleteAll = mode === 'DELETE_ALL_PRODUCTS';
+    const confirmMsg = isDeleteAll
+      ? '¿Estás seguro de BORRAR TODOS LOS PRODUCTOS actuales para dejar el catálogo en 0 antes de subir tu nuevo Excel?\n\n• Se creará un respaldo automático previo.'
+      : '¿Estás seguro de PONER TODO EL STOCK ACTUAL EN 0 UNIDADES?\n\n• Todos los productos quedarán con Stock = 0 (conservando sus códigos y precios).\n• Luego al subir tu Excel solo tendrán stock los productos reales de tu hoja.';
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsProcessing(true);
+    resetMessages();
+    try {
+      const res = await fetch('/api/system/reset-inventory-stock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      }).then(r => r.json());
+      if (!res.success) throw new Error(res.error || 'No se pudo reiniciar el stock');
+      setSuccessResult({
+        type: 'clean',
+        backup: res.data?.backup,
+        message: res.message
+      });
+      onImportSuccess && onImportSuccess();
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   const handleCleanTestData = async () => {
     const ok = window.confirm(
       '¿Estás seguro de LIMPIAR TODOS LOS REGISTROS DE PRUEBA (notas de prueba, clientes de prueba, pagos y movimientos de prueba)?\n\n• Se creará un RESPALDO AUTOMÁTICO antes de borrar.\n• Tus 5.418 productos y tus 5 usuarios se conservarán intactos.\n• Los stocks negativos se pondrán en 0.'
@@ -442,6 +471,38 @@ export default function GoogleSheetsImporterModal({ isOpen, onClose, onImportSuc
                 </button>
               </div>
 
+              {/* Paso previo opcional: Quitar stock actual antes de subir nuevo Excel */}
+              <div className="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-500/40 space-y-2.5">
+                <div className="text-xs">
+                  <strong className="text-amber-950 dark:text-amber-200 block">
+                    ¿Quieres quitar el stock actual antes de subir tu nuevo Excel?
+                  </strong>
+                  <span className="text-[11px] text-amber-800 dark:text-amber-300">
+                    Puedes poner todas las existencias en <strong>0 unidades</strong> (conservando códigos y precios) o <strong>vaciar todos los productos</strong> para cargar desde cero:
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => handleResetStockOrCatalog('ZERO_STOCK')}
+                    className="py-2 px-3 rounded-xl bg-[#FF8C00] hover:bg-[#e67e00] text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <RefreshCw size={13} />
+                    <span>1. Poner Todo el Stock en 0 (Recomendado)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => handleResetStockOrCatalog('DELETE_ALL_PRODUCTS')}
+                    className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Trash2 size={13} />
+                    <span>2. Borrar Todos los Productos (Catálogo en 0)</span>
+                  </button>
+                </div>
+              </div>
+
               <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-1">
                 <input
                   type="checkbox"
@@ -449,7 +510,7 @@ export default function GoogleSheetsImporterModal({ isOpen, onClose, onImportSuc
                   onChange={e => setReplaceCatalog(e.target.checked)}
                   className="w-4 h-4 accent-indigo-600"
                 />
-                <span>Reemplazar todo el catálogo anterior (borra productos que ya no existan en el Excel)</span>
+                <span>Reemplazar todo el catálogo anterior al subir este archivo</span>
               </label>
             </div>
           )}

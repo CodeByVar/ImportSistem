@@ -2739,6 +2739,58 @@ app.post('/api/system/clean-test-data', requireRoles('SUPER_ADMIN'), async (req,
   }
 });
 
+// Resetear todo el stock actual a 0 o vaciar catálogo de productos antes de subir nuevo Excel real
+app.post('/api/system/reset-inventory-stock', requireRoles('SUPER_ADMIN'), async (req, res) => {
+  try {
+    const mode = req.body?.mode === 'DELETE_ALL_PRODUCTS' ? 'DELETE_ALL_PRODUCTS' : 'ZERO_STOCK';
+    const backup = await createDatabaseBackup(db, mode === 'DELETE_ALL_PRODUCTS' ? 'pre-wipe-catalog' : 'pre-zero-stock');
+    const dataDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.SISCONTROL_DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
+    try {
+      fs.writeFileSync(path.join(dataDir, '.catalog_initialized'), new Date().toISOString(), 'utf8');
+    } catch {}
+
+    let affectedCount = 0;
+    const tx = db.transaction(() => {
+      if (mode === 'DELETE_ALL_PRODUCTS') {
+        affectedCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
+        db.prepare('DELETE FROM inventory_movements').run();
+        db.prepare('DELETE FROM products').run();
+      } else {
+        const info = db.prepare(`
+          UPDATE products SET
+            current_stock = 0,
+            boxes_count = 0,
+            loose_units = 0,
+            total_units_received = 0,
+            reserved_stock = 0,
+            capital_usd = 0,
+            updated_at = CURRENT_TIMESTAMP
+        `).run();
+        affectedCount = info.changes;
+      }
+    });
+    tx();
+
+    logSecurityEvent(db, {
+      action: mode === 'DELETE_ALL_PRODUCTS' ? 'CATALOG_WIPED' : 'ALL_STOCK_ZEROED',
+      actorUser: req.user,
+      target: backup.filename,
+      ip: getClientIp(req),
+      details: { mode, affectedCount }
+    });
+
+    res.json({
+      success: true,
+      data: { backup: backup.filename, affectedCount, mode },
+      message: mode === 'DELETE_ALL_PRODUCTS'
+        ? `Se eliminaron los ${affectedCount} productos anteriores (Respaldo: ${backup.filename}). El catálogo está en 0 listo para subir tu nuevo Excel.`
+        : `Se puso en 0 el stock de los ${affectedCount} productos conservando sus códigos y precios (Respaldo: ${backup.filename}). Ya puedes subir tu Excel con el stock real.`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // ==================== CLIENTES (CARTERA / RESUMEN 2026) ====================
 app.get('/api/customers', (req, res) => {
   try {

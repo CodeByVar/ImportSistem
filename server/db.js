@@ -472,10 +472,11 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_audit_created ON security_audit_logs(created_at);
   `);
 
-  // Automatically seed initial real catalog (5,418 products & 3 real users) on first boot (e.g. fresh Railway volume)
+  // Automatically seed initial real catalog (5,418 products & 3 real users) ONLY on first volume creation
   const seedCatalogPath = path.join(__dirname, 'seedCatalog.json');
+  const seedFlagPath = path.join(dataDir, '.catalog_initialized');
   const currentProductsCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
-  if (currentProductsCount === 0 && fs.existsSync(seedCatalogPath)) {
+  if (currentProductsCount === 0 && !fs.existsSync(seedFlagPath) && fs.existsSync(seedCatalogPath)) {
     try {
       console.log('📦 Inicializando catálogo real (5,418 productos y usuarios) desde seedCatalog.json...');
       const snapshot = JSON.parse(fs.readFileSync(seedCatalogPath, 'utf8'));
@@ -554,6 +555,9 @@ export function initDatabase() {
         }
       });
       seedTx();
+      try {
+        fs.writeFileSync(seedFlagPath, new Date().toISOString(), 'utf8');
+      } catch {}
       console.log(`✅ Catálogo inicial cargado con éxito: ${snapshot.products?.length || 0} productos y ${snapshot.users?.length || 0} usuarios.`);
     } catch (seedErr) {
       console.error('⚠️ Error al cargar seedCatalog.json:', seedErr.message);
