@@ -5339,10 +5339,27 @@ if (fs.existsSync(distIndex)) {
 
 // =============================================================================
 
-app.listen(PORT, '0.0.0.0', () => {
+const PRIMARY_PORT = Number(process.env.PORT) || 3001;
+
+app.listen(PRIMARY_PORT, '0.0.0.0', () => {
   const modeMsg = fs.existsSync(distIndex)
-    ? `App + API unificados en http://localhost:${PORT}`
-    : `API en http://localhost:${PORT}`;
+    ? `App + API unificados en http://localhost:${PRIMARY_PORT}`
+    : `API en http://localhost:${PRIMARY_PORT}`;
   console.log(`🚀 SISCONTROL Server activo: ${modeMsg} (JWT + Scrypt + RateLimit + Backups)`);
 });
+
+// En Railway/Cloud, si el dominio público apunta a 3001 pero Railway inyectó otro PORT (ej. 8080), escuchar en ambos
+const isCloudEnv = Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID || process.env.NODE_ENV === 'production');
+if (isCloudEnv) {
+  for (const fallbackPort of [3001, 8080]) {
+    if (fallbackPort !== PRIMARY_PORT) {
+      const extraServer = app.listen(fallbackPort, '0.0.0.0', () => {
+        console.log(`🌐 SISCONTROL listener Cloud activo también en puerto ${fallbackPort}`);
+      });
+      extraServer.on('error', () => {
+        // Ignorar si el puerto secundario está ocupado
+      });
+    }
+  }
+}
 

@@ -382,7 +382,7 @@ export function securityHeaders(req, res, next) {
 }
 
 const LOCAL_OR_LAN_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/i;
-const ALLOWED_TUNNEL_REGEX = /^https:\/\/[a-z0-9-]+\.(lhr\.life|trycloudflare\.com|ngrok-free\.app)$/i;
+const ALLOWED_TUNNEL_REGEX = /^https:\/\/[a-z0-9-]+\.(lhr\.life|trycloudflare\.com|ngrok-free\.app|up\.railway\.app|railway\.app|onrender\.com|vercel\.app)$/i;
 
 export function createCorsOptions() {
   const envOrigins = (process.env.ALLOWED_ORIGINS || '')

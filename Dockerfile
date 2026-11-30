@@ -27,3 +27,4 @@ EXPOSE 3001
 
 # Iniciar servidor unificado (Express API + Frontend React estático + SQLite)
 CMD ["node", "server/index.js"]
+
