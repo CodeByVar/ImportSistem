@@ -9,6 +9,8 @@ export default function EditProductModal({ isOpen, onClose, product, onProductUp
     brand: '',
     category: 'General',
     warehouse: 'ALMACEN',
+    customs_policy: '',
+    current_stock: 0,
     unit: 'UNI',
     units_per_box: 1,
     min_stock: 10,
@@ -33,6 +35,8 @@ export default function EditProductModal({ isOpen, onClose, product, onProductUp
         brand: product.brand || '',
         category: product.category || 'General',
         warehouse: product.warehouse || 'ALMACEN',
+        customs_policy: product.customs_policy || '',
+        current_stock: product.current_stock ?? 0,
         unit: product.unit || 'UNI',
         units_per_box: product.units_per_box || 1,
         min_stock: product.min_stock ?? 10,
@@ -155,7 +159,7 @@ export default function EditProductModal({ isOpen, onClose, product, onProductUp
             </div>
 
             {/* Clasificación & Empaque */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
                 <label className="form-label text-[11px]">Marca</label>
                 <input
@@ -167,7 +171,7 @@ export default function EditProductModal({ isOpen, onClose, product, onProductUp
                 />
               </div>
               <div>
-                <label className="form-label text-[11px]">Ubicación</label>
+                <label className="form-label text-[11px]">Ubicación / Bodega</label>
                 <select
                   value={formData.warehouse}
                   onChange={e => setFormData({ ...formData, warehouse: e.target.value })}
@@ -178,6 +182,26 @@ export default function EditProductModal({ isOpen, onClose, product, onProductUp
                   <option value="CASA CUBANO">CASA CUBANO</option>
                   <option value="VILLA PAGADOR">VILLA PAGADOR</option>
                 </select>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <label className="form-label text-[11px]">Póliza (DIM / DUI Aduana)</label>
+                <input
+                  type="text"
+                  value={formData.customs_policy}
+                  onChange={e => setFormData({ ...formData, customs_policy: e.target.value })}
+                  className="form-input text-xs font-mono font-bold h-10 w-full"
+                  placeholder="Ej. DI-2026-201-2122174"
+                />
+              </div>
+              <div>
+                <label className="form-label text-[11px]">Stock Actual (Unidades)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formData.current_stock}
+                  onChange={e => setFormData({ ...formData, current_stock: e.target.value })}
+                  className="form-input text-xs font-mono font-black h-10 w-full"
+                />
               </div>
               <div>
                 <label className="form-label text-[11px] flex items-center gap-1"><Boxes size={11} /> U/Caja</label>

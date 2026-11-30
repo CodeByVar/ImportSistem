@@ -487,6 +487,8 @@ app.put('/api/products/:id', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) =>
       brand,
       unit,
       warehouse,
+      customs_policy,
+      current_stock,
       units_per_box,
       fob_price,
       shipping_cost,
@@ -505,11 +507,15 @@ app.put('/api/products/:id', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) =>
     const nextTariff = tariff_cost !== undefined ? Number(tariff_cost || 0) : Number(current.tariff_cost || 0);
     const nextLanded =
       fob_price !== undefined || shipping_cost !== undefined || tariff_cost !== undefined
-        ? nextFob + nextShipping + nextTariff
+        ? Math.max(0, nextFob + nextShipping - nextTariff)
         : Number(current.landed_cost || 0);
 
     const nextSku = sku ? sku.trim().toUpperCase() : current.sku;
     const nextName = name ? name.trim() : current.name;
+    const nextUpb = units_per_box !== undefined ? Math.max(1, Number(units_per_box || 1)) : Math.max(1, Number(current.units_per_box || 1));
+    const nextStock = current_stock !== undefined ? Math.max(0, Math.round(Number(current_stock || 0))) : Math.max(0, Number(current.current_stock || 0));
+    const nextBoxes = Math.floor(nextStock / nextUpb);
+    const nextLoose = nextUpb > 1 ? (nextStock % nextUpb) : 0;
 
     db.prepare(`
       UPDATE products SET
@@ -519,6 +525,10 @@ app.put('/api/products/:id', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) =>
         brand = ?,
         unit = ?,
         warehouse = ?,
+        customs_policy = ?,
+        current_stock = ?,
+        boxes_count = ?,
+        loose_units = ?,
         units_per_box = ?,
         fob_price = ?,
         shipping_cost = ?,
@@ -540,7 +550,11 @@ app.put('/api/products/:id', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) =>
       brand !== undefined ? brand : current.brand,
       unit !== undefined ? unit : current.unit,
       warehouse !== undefined ? warehouse : current.warehouse,
-      units_per_box !== undefined ? Math.max(1, Number(units_per_box || 1)) : (current.units_per_box || 1),
+      customs_policy !== undefined ? String(customs_policy || '').trim() : (current.customs_policy || ''),
+      nextStock,
+      nextBoxes,
+      nextLoose,
+      nextUpb,
       nextFob,
       nextShipping,
       nextTariff,
