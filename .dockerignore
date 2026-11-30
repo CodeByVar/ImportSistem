@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.vscode
+*.log
+server/data/backups
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
+*.xlsx
+*.xls
+*.csv

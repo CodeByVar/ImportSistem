@@ -4,16 +4,14 @@
 // Para desactivar el modo demo cuando conectes el backend real:
 // Cambia DEMO_MODE = false o define VITE_DEMO_MODE=false en tus variables de entorno.
 
-const isLocalEnvironment =
+const isVercelStaticPreview =
   typeof window !== 'undefined' &&
-  (window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1' ||
-    window.location.hostname.startsWith('192.168.'));
+  window.location.hostname.endsWith('.vercel.app');
 
 export const DEMO_MODE =
   import.meta.env.VITE_DEMO_MODE !== undefined
     ? String(import.meta.env.VITE_DEMO_MODE).toLowerCase() === 'true'
-    : !isLocalEnvironment;
+    : isVercelStaticPreview;
 
 export const DEMO_TOKEN = 'demo-jwt-token-importadora-rivero-2026';
 

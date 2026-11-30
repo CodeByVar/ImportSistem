@@ -4,7 +4,8 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const backupsDir = path.join(__dirname, 'data', 'backups');
+const baseDataDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.SISCONTROL_DATA_DIR || path.join(__dirname, 'data');
+const backupsDir = path.join(baseDataDir, 'backups');
 const MAX_BACKUPS_TO_KEEP = 14;
 
 function ensureBackupsDir() {

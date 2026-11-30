@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dataDir = path.join(__dirname, 'data');
+const dataDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.SISCONTROL_DATA_DIR || path.join(__dirname, 'data');
 const secretPath = path.join(dataDir, '.jwt_secret');
 const schedulePath = path.join(dataDir, 'work_schedule.json');
 

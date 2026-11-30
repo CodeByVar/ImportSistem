@@ -7,8 +7,8 @@ import { migratePlaintextPins } from './security.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Ensure data directory exists
-const dataDir = path.join(__dirname, 'data');
+// Ensure data directory exists (Supports Railway Persistent Volume automatically via RAILWAY_VOLUME_MOUNT_PATH)
+const dataDir = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.SISCONTROL_DATA_DIR || path.join(__dirname, 'data');
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
@@ -471,6 +471,94 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_audit_action ON security_audit_logs(action);
     CREATE INDEX IF NOT EXISTS idx_audit_created ON security_audit_logs(created_at);
   `);
+
+  // Automatically seed initial real catalog (5,418 products & 3 real users) on first boot (e.g. fresh Railway volume)
+  const seedCatalogPath = path.join(__dirname, 'seedCatalog.json');
+  const currentProductsCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
+  if (currentProductsCount === 0 && fs.existsSync(seedCatalogPath)) {
+    try {
+      console.log('📦 Inicializando catálogo real (5,418 productos y usuarios) desde seedCatalog.json...');
+      const snapshot = JSON.parse(fs.readFileSync(seedCatalogPath, 'utf8'));
+
+      const seedTx = db.transaction(() => {
+        if (Array.isArray(snapshot.users) && snapshot.users.length > 0) {
+          const upsertUser = db.prepare(`
+            INSERT INTO users (name, username, pin_code, role, phone, email, avatar_color, status, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+              name = excluded.name,
+              pin_code = excluded.pin_code,
+              role = excluded.role,
+              phone = excluded.phone,
+              avatar_color = excluded.avatar_color,
+              status = excluded.status,
+              notes = excluded.notes
+          `);
+          for (const u of snapshot.users) {
+            upsertUser.run(
+              u.name,
+              u.username,
+              u.pin_code,
+              u.role,
+              u.phone || '',
+              u.email || '',
+              u.avatar_color || '#EA580C',
+              u.status || 'ACTIVO',
+              u.notes || ''
+            );
+          }
+        }
+
+        if (Array.isArray(snapshot.products) && snapshot.products.length > 0) {
+          const insertProd = db.prepare(`
+            INSERT OR IGNORE INTO products (
+              sku, name, category, unit, fob_price, shipping_cost, tariff_cost, landed_cost, sale_price,
+              current_stock, min_stock, supplier, notes, warehouse, customs_policy, wholesale_price,
+              box_price, special_price, boxes_count, units_per_box, brand, loose_units,
+              total_units_received, weekly_sales, reserved_stock, exchange_rate, capital_usd, entry_year, entry_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const p of snapshot.products) {
+            insertProd.run(
+              p.sku,
+              p.name,
+              p.category || 'General',
+              p.unit || 'UNI',
+              Number(p.fob_price || 0),
+              Number(p.shipping_cost || 0),
+              Number(p.tariff_cost || 0),
+              Number(p.landed_cost || 0),
+              Number(p.sale_price || 0),
+              Math.max(0, Number(p.current_stock || 0)),
+              Number(p.min_stock ?? 10),
+              p.supplier || 'Importación Directa',
+              p.notes || '',
+              p.warehouse || 'CASA CUBANO',
+              p.customs_policy || '',
+              Number(p.wholesale_price || 0),
+              Number(p.box_price || 0),
+              Number(p.special_price || 0),
+              Number(p.boxes_count || 0),
+              Number(p.units_per_box || 1),
+              p.brand || 'UYUSTOOLS',
+              Number(p.loose_units || 0),
+              Number(p.total_units_received || 0),
+              Number(p.weekly_sales || 0),
+              Number(p.reserved_stock || 0),
+              Number(p.exchange_rate || 11.5),
+              Number(p.capital_usd || 0),
+              p.entry_year || '2026',
+              p.entry_date || null
+            );
+          }
+        }
+      });
+      seedTx();
+      console.log(`✅ Catálogo inicial cargado con éxito: ${snapshot.products?.length || 0} productos y ${snapshot.users?.length || 0} usuarios.`);
+    } catch (seedErr) {
+      console.error('⚠️ Error al cargar seedCatalog.json:', seedErr.message);
+    }
+  }
 
   // Automatically upgrade any legacy plaintext PINs to cryptographic scrypt hashes
   migratePlaintextPins(db);
