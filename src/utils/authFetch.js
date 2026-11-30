@@ -63,7 +63,8 @@ export function setupAuthFetch() {
       init?.headers || (input instanceof Request ? input.headers : undefined)
     );
 
-    if (token && !isPublicLogin && !headers.has('Authorization')) {
+    const existingAuth = (headers.get('Authorization') || '').trim();
+    if (token && !isPublicLogin && (!existingAuth || existingAuth === 'Bearer')) {
       headers.set('Authorization', `Bearer ${token}`);
     }
 

@@ -64,11 +64,7 @@ export default function PriceAdjustmentModal({ isOpen, onClose, onPricesAdjusted
     const fetchOptions = async () => {
       setIsLoadingOptions(true);
       try {
-        const res = await fetch('/api/products/price-adjustment-options', {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('siscontrol_token') || ''}`
-          }
-        }).then(r => r.json());
+        const res = await fetch('/api/products/price-adjustment-options').then(r => r.json());
 
         if (res.success && res.data) {
           setOptions(res.data);
@@ -111,8 +107,7 @@ export default function PriceAdjustmentModal({ isOpen, onClose, onPricesAdjusted
       const res = await fetch('/api/products/simulate-price-adjustment', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('siscontrol_token') || ''}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify(payload)
       }).then(r => r.json());
@@ -151,8 +146,7 @@ export default function PriceAdjustmentModal({ isOpen, onClose, onPricesAdjusted
       const res = await fetch('/api/products/bulk-price-adjustment', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('siscontrol_token') || ''}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify(payload)
       }).then(r => r.json());
