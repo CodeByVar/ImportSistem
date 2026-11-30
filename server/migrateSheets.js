@@ -23,6 +23,21 @@ export function parseSpanishNumber(val) {
   return isNaN(n) ? 0 : n;
 }
 
+export function formatExcelDate(val) {
+  if (val === null || val === undefined || val === '') return '';
+  const num = Number(val);
+  if (Number.isFinite(num) && num > 35000 && num < 65000) {
+    // Excel serial date (days since 1899-12-30)
+    const utcDays = Math.floor(num - 25569);
+    const d = new Date(utcDays * 86400 * 1000);
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const yyyy = d.getUTCFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return String(val).trim();
+}
+
 export function inferCategory(name, sheetName = '') {
   const n = (name || '').toUpperCase();
   const s = (sheetName || '').toUpperCase();
@@ -181,31 +196,33 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
       const colMap = {};
       for (let c = 0; c <= range.e.c; c++) {
         const colLetter = XLSX.utils.encode_col(c);
-        const r1 = ws[colLetter + '1'] ? String(ws[colLetter + '1'].v || '').trim().toUpperCase() : '';
-        const rHeader = ws[colLetter + headerRowIndex] ? String(ws[colLetter + headerRowIndex].v || '').trim().toUpperCase() : '';
+        const r1 = ws[colLetter + '1'] ? String(ws[colLetter + '1'].v || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
+        const rHeader = ws[colLetter + headerRowIndex] ? String(ws[colLetter + headerRowIndex].v || '').trim().toUpperCase().replace(/\s+/g, ' ') : '';
+        const combinedHeader = `${r1} ${rHeader}`.trim();
 
         if (!colMap.sku && (rHeader.includes('CODIGO') || rHeader.includes('CÓDIGO') || rHeader === 'COD' || rHeader.includes('SKU'))) colMap.sku = colLetter;
         if (!colMap.name && (rHeader.includes('DETALLE') || rHeader.includes('PRODUCTO') || rHeader.includes('DESCRIPCION') || rHeader.includes('DESCRIPCIÓN') || rHeader.includes('NOMBRE'))) colMap.name = colLetter;
-        if (!colMap.policy && (rHeader.includes('POLIZA') || rHeader.includes('PÓLIZA'))) colMap.policy = colLetter;
-        if (!colMap.warehouse && rHeader.includes('BODEGA')) colMap.warehouse = colLetter;
+        if (!colMap.policy && (combinedHeader.includes('POLIZA') || combinedHeader.includes('PÓLIZA'))) colMap.policy = colLetter;
+        if (!colMap.warehouse && combinedHeader.includes('BODEGA')) colMap.warehouse = colLetter;
         if (!colMap.boxes && (rHeader.includes('Q. DE CAJAS') || rHeader === 'CAJAS' || rHeader.includes('CANT. CAJAS') || rHeader.includes('N° CAJAS'))) colMap.boxes = colLetter;
-        if (!colMap.unitsPerBox && (rHeader.includes('POR CAJA') || rHeader.includes('U/CAJA') || rHeader.includes('U/CJ') || rHeader.includes('UNID X CAJA'))) colMap.unitsPerBox = colLetter;
+        if (!colMap.totalBoxesCol && (combinedHeader.includes('CANTIDAD TOTAL DE CAJAS') || combinedHeader.includes('TOTAL DE CAJAS') || combinedHeader.includes('TOTAL CAJAS'))) colMap.totalBoxesCol = colLetter;
+        if (!colMap.unitsPerBox && (rHeader.includes('POR CAJA') || rHeader.includes('U/CAJA') || rHeader.includes('U/CJ') || rHeader.includes('UNID X CAJA') || combinedHeader.includes('Q. POR CAJA'))) colMap.unitsPerBox = colLetter;
         if (!colMap.looseUnits && rHeader.includes('SOBRANTE')) colMap.looseUnits = colLetter;
         if (!colMap.totalUnits && (rHeader.includes('SUELTA POR UNIDAD') || rHeader.includes('TOTAL UNID'))) colMap.totalUnits = colLetter;
-        if (!colMap.unit && (rHeader.includes('UN/ MED') || rHeader.includes('UNIDAD') || rHeader === 'UNID' || rHeader === 'U.M.')) colMap.unit = colLetter;
+        if (!colMap.unit && (rHeader.includes('UN/ MED') || rHeader.includes('UN/MED') || rHeader.includes('UNIDAD') || rHeader === 'UNID' || rHeader === 'U.M.')) colMap.unit = colLetter;
         if (!colMap.costFob && (rHeader === 'COSTO' || rHeader.includes('COSTO FOB') || rHeader.includes('FOB'))) colMap.costFob = colLetter;
         if (!colMap.percent && (rHeader === '%' || rHeader.includes('ARANCEL') || rHeader.includes('DESCUENTO'))) colMap.percent = colLetter;
         if (!colMap.priceMayor && (rHeader.includes('MAYOR') || (r1.includes('PRECIOS') && !colMap.priceMayor))) colMap.priceMayor = colLetter;
-        if (!colMap.priceCaja && (rHeader.includes('CAJA') && !rHeader.includes('Q.') && !rHeader.includes('POR CAJA') && !rHeader.includes('CAJAS'))) colMap.priceCaja = colLetter;
+        if (!colMap.priceCaja && (rHeader.includes('CAJA') && !rHeader.includes('Q.') && !rHeader.includes('POR CAJA') && !rHeader.includes('CAJAS') && !rHeader.includes('DESCUENTO'))) colMap.priceCaja = colLetter;
         if (!colMap.priceEspecial && (rHeader.includes('ESPECIAL') || rHeader.includes('ESP.'))) colMap.priceEspecial = colLetter;
-        if (!colMap.stockActual && (rHeader.includes('STOCK ACTUAL') || rHeader.includes('STOCK') || rHeader.includes('EXISTENCIA') || rHeader.includes('DISPONIBLE'))) colMap.stockActual = colLetter;
+        if (!colMap.stockActual && !combinedHeader.includes('RESERVA') && (rHeader.includes('STOCK ACTUAL') || rHeader.includes('STOCK') || rHeader.includes('EXISTENCIA') || rHeader.includes('DISPONIBLE'))) colMap.stockActual = colLetter;
         if (!colMap.weeklySales && (rHeader.includes('SALIDAS SEMANA') || rHeader.includes('SALIDAS'))) colMap.weeklySales = colLetter;
-        if (!colMap.reserved && (r1.includes('RESERVA') || rHeader.includes('RESERVA'))) colMap.reserved = colLetter;
-        if (!colMap.exchangeRate && (r1.includes('TIPO DE CAMBIO') || rHeader.includes('TIPO DE CAMBIO'))) colMap.exchangeRate = colLetter;
-        if (!colMap.capital && (r1.includes('CAPITAL') || rHeader.includes('CAPITAL'))) colMap.capital = colLetter;
+        if (!colMap.reserved && (combinedHeader.includes('RESERVA'))) colMap.reserved = colLetter;
+        if (!colMap.exchangeRate && (combinedHeader.includes('TIPO DE CAMBIO'))) colMap.exchangeRate = colLetter;
+        if (!colMap.capital && (combinedHeader.includes('CAPITAL EN $') || rHeader.includes('CAPITAL'))) colMap.capital = colLetter;
         if (!colMap.obs && (rHeader.includes('OBS') || r1.includes('OBS'))) colMap.obs = colLetter;
-        if (!colMap.year && (r1.includes('AÑO') || rHeader.includes('AÑO'))) colMap.year = colLetter;
-        if (!colMap.date && (r1.includes('FECHA') || rHeader.includes('FECHA'))) colMap.date = colLetter;
+        if (!colMap.year && (combinedHeader.includes('AÑO'))) colMap.year = colLetter;
+        if (!colMap.date && (combinedHeader.includes('FECHA'))) colMap.date = colLetter;
       }
 
       let sheetCreated = 0;
@@ -249,18 +266,21 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         const priceEspecial = parseSpanishNumber(getCellVal('priceEspecial'));
         const salePrice = priceMayor > 0 ? priceMayor : (priceCaja > 0 ? priceCaja : (landedCost * exchangeRate * 1.25));
 
-        // Stock Breakdown
-        const boxesCount = Math.max(0, Math.round(parseSpanishNumber(getCellVal('boxes'))));
+        // Stock Breakdown: STOCK ACTUAL manda sobre cajas históricas (Q. DE CAJAS)
+        const initialBoxes = Math.max(0, Math.round(parseSpanishNumber(getCellVal('boxes'))));
         const unitsPerBox = Math.max(1, Math.round(parseSpanishNumber(getCellVal('unitsPerBox'))));
-        const looseUnits = Math.max(0, Math.round(parseSpanishNumber(getCellVal('looseUnits'))));
-        const totalReceived = (boxesCount * unitsPerBox) + looseUnits;
+        const initialLoose = Math.max(0, Math.round(parseSpanishNumber(getCellVal('looseUnits'))));
+        const totalReceived = (initialBoxes * unitsPerBox) + initialLoose;
 
         const rawStockCell = getCellVal('stockActual');
         const hasExplicitStockCol = Boolean(colMap.stockActual) && rawStockCell !== '' && rawStockCell !== null && rawStockCell !== undefined;
         const fallbackUnits = parseSpanishNumber(getCellVal('totalUnits')) || totalReceived;
         const rawStock = hasExplicitStockCol ? parseSpanishNumber(rawStockCell) : fallbackUnits;
         const currentStock = Math.max(0, Math.round(rawStock));
-        const finalBoxesCount = boxesCount > 0 ? boxesCount : (unitsPerBox > 1 && currentStock > 0 ? Math.floor(currentStock / unitsPerBox) : 0);
+
+        // Cajas disponibles actuales = STOCK ACTUAL / Q. POR CAJA (igual que la columna AK "CANTIDAD TOTAL DE CAJAS")
+        const finalBoxesCount = unitsPerBox > 0 ? Math.floor(currentStock / unitsPerBox) : 0;
+        const looseUnits = unitsPerBox > 1 ? (currentStock % unitsPerBox) : 0;
         const weeklySales = Math.max(0, Math.round(parseSpanishNumber(getCellVal('weeklySales'))));
         const reservedStock = Math.max(0, Math.round(parseSpanishNumber(getCellVal('reserved'))));
 
@@ -270,7 +290,7 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         const policy = String(getCellVal('policy')).trim();
         const obs = String(getCellVal('obs')).trim();
         const entryYear = String(getCellVal('year')).trim();
-        const entryDate = String(getCellVal('date')).trim();
+        const entryDate = formatExcelDate(getCellVal('date'));
 
         const notesParts = [];
         if (obs) notesParts.push(obs);
