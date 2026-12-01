@@ -307,9 +307,9 @@ export default function App() {
       </div>
 
       {/* 2. RIGHT COLUMN: Fixed Top Header + Scrollable Middle Content */}
-      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden px-2 sm:pr-8 sm:pl-6">
+      <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden px-2 sm:pr-6 sm:pl-4 md:pr-8 md:pl-6">
         {/* FIXED HEADER (Permanece fijo en la parte superior) */}
-        <div className="shrink-0 pt-2 sm:pt-4 pb-2 sm:pb-3 z-20 w-full">
+        <div className="shrink-0 pt-2 sm:pt-4 pb-2 sm:pb-3 z-20 w-full landscape-header-wrap">
           <ModernHeader
             activeTab={activeTab}
             setActiveTab={safeSetActiveTab}
@@ -346,8 +346,8 @@ export default function App() {
         </div>
 
         {/* 3. SCROLLABLE MIDDLE CONTENT (SOLO ESTO SE MUEVE CON EL SCROLL - ESTILO DRIVE) */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden pt-1 pb-24 sm:pb-8 scroll-smooth">
-          <main className="bg-white dark:bg-[#1E1E1E] rounded-2xl sm:rounded-3xl p-3 sm:p-7 lg:p-8 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.45)] border border-slate-200/80 dark:border-[#2E2E2E] transition-all mb-4">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pt-1 pb-24 sm:pb-6 scroll-smooth">
+          <main className="bg-white dark:bg-[#1E1E1E] rounded-2xl sm:rounded-3xl p-3 sm:p-6 lg:p-8 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.45)] border border-slate-200/80 dark:border-[#2E2E2E] transition-all mb-4 landscape-main-card">
             {activeTab === 'dashboard' && (
               <ModernDashboard
                 stats={stats}

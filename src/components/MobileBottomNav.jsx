@@ -17,14 +17,20 @@ export default function MobileBottomNav({
   onOpenCustomers
 }) {
   const perms = getPermissions(currentUser?.role);
+  const role = currentUser?.role || 'VENTAS';
+  const isVentas = role === 'VENTAS';
 
   // Tabs permitidos para la barra inferior en celular
   const allowed = perms.allowedTabs || [];
 
+  // Para Vendedores (VENTAS) ocultamos "Reportes" en la barra móvil (sigue disponible en la versión web)
+  // para mantener exactamente 5 accesos simétricos con el botón "+ Nueva Nota" centrado.
+  const showSixthWeeklyTab = !isVentas && allowed.includes('weekly') && perms.showCustomers;
+
   return (
     <nav 
       aria-label="Navegación móvil"
-      className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/98 backdrop-blur-lg border-t border-slate-200/90 dark:border-slate-800/90 px-1.5 py-1.5 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] dark:shadow-[0_-8px_30px_rgba(0,0,0,0.5)] select-none safe-area-pb transition-colors"
+      className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/98 backdrop-blur-lg border-t border-slate-200/90 dark:border-slate-800/90 px-1.5 py-1.5 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] dark:shadow-[0_-8px_30px_rgba(0,0,0,0.5)] select-none safe-area-pb transition-colors mobile-bottom-nav"
     >
       <div className="flex items-center justify-between w-full max-w-md mx-auto gap-0.5">
         {/* 1. Entregas del Día (Orden de Entregas) - Principal para Almacén & Ventas */}
@@ -32,7 +38,7 @@ export default function MobileBottomNav({
           <button
             type="button"
             onClick={() => setActiveTab('notes')}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
               activeTab === 'notes'
                 ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -50,7 +56,7 @@ export default function MobileBottomNav({
           <button
             type="button"
             onClick={() => setActiveTab('inventory')}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
               activeTab === 'inventory'
                 ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -63,7 +69,7 @@ export default function MobileBottomNav({
           </button>
         )}
 
-        {/* 3. Botón Central: NUEVA NOTA (Paleta Oficial Naranja #FF8C00 -> Dorado #FFC107) */}
+        {/* 3. Botón Central: NUEVA NOTA (Simétrico al centro - 3ro de 5 en Vendedores) */}
         {onOpenNewNote && (
           <button
             type="button"
@@ -71,30 +77,30 @@ export default function MobileBottomNav({
             className="flex-1 min-w-0 flex flex-col items-center justify-center -mt-4 group cursor-pointer"
             title="Emitir nueva nota de despacho o venta"
           >
-            <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-[#FF8C00] via-[#FFA000] to-[#FFC107] text-[#0D0D0D] flex items-center justify-center shadow-[0_4px_18px_rgba(255,140,0,0.48)] active:scale-95 transition-transform border-2 border-white dark:border-[#121212]">
-              <Plus size={22} strokeWidth={3} />
+            <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-[#FF8C00] via-[#FFA000] to-[#FFC107] text-[#0D0D0D] flex items-center justify-center shadow-[0_4px_18px_rgba(255,140,0,0.48)] active:scale-95 transition-transform border-2 border-white dark:border-[#121212]">
+              <Plus size={24} strokeWidth={3} />
             </div>
-            <span className="text-[10px] text-[#FF8C00] dark:text-[#FFC107] font-black mt-0.5 truncate w-full text-center">Nueva Nota</span>
+            <span className="text-[10px] text-[#FF8C00] dark:text-[#FFC107] font-black mt-0.5 whitespace-nowrap text-center">Nueva Nota</span>
           </button>
         )}
 
-        {/* 4. Clientes & Deudas (Opción 1 activada directo en barra móvil) */}
+        {/* 4. Clientes & Deudas */}
         {perms.showCustomers && onOpenCustomers ? (
           <button
             type="button"
             onClick={onOpenCustomers}
-            className="flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 rounded-xl text-slate-500 hover:text-[#FF8C00] dark:text-slate-400 dark:hover:text-[#FFC107] transition-all cursor-pointer"
+            className="flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl text-slate-500 hover:text-[#FF8C00] dark:text-slate-400 dark:hover:text-[#FFC107] transition-all cursor-pointer"
           >
             <div className="p-1 rounded-lg">
               <Users size={19} strokeWidth={2} />
             </div>
             <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Clientes</span>
           </button>
-        ) : allowed.includes('weekly') ? (
+        ) : (!isVentas && allowed.includes('weekly')) ? (
           <button
             type="button"
             onClick={() => setActiveTab('weekly')}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
               activeTab === 'weekly'
                 ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -107,12 +113,12 @@ export default function MobileBottomNav({
           </button>
         ) : null}
 
-        {/* 5. Dashboard / Reportes */}
+        {/* 5. Dashboard */}
         {allowed.includes('dashboard') && (
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
               activeTab === 'dashboard'
                 ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -125,12 +131,12 @@ export default function MobileBottomNav({
           </button>
         )}
 
-        {/* 6. Reportes (si el rol tiene weekly en móvil) */}
-        {allowed.includes('weekly') && perms.showCustomers && (
+        {/* 6. Reportes (solo roles no-VENTAS en móvil; VENTAS lo ve en versión web) */}
+        {showSixthWeeklyTab && (
           <button
             type="button"
             onClick={() => setActiveTab('weekly')}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
               activeTab === 'weekly'
                 ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'

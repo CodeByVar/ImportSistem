@@ -48,10 +48,9 @@ export default function ModernSidebar({
 
   return (
     <aside 
-      style={{ marginTop: '6.5rem' }}
-      className="hidden sm:flex shrink-0 pl-4 sm:pl-6 pr-3 select-none self-start"
+      className="hidden sm:flex shrink-0 pl-3 sm:pl-5 pr-2.5 select-none self-start mt-16 md:mt-24 landscape-sidebar"
     >
-      <div className="w-14 sm:w-15 bg-white dark:bg-slate-900 rounded-3xl sm:rounded-full shadow-[0_10px_35px_rgba(0,0,0,0.08)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.4)] border-2 border-slate-200/90 dark:border-slate-800 flex flex-col items-center py-5 px-1.5 gap-2 transition-all">
+      <div className="w-13 sm:w-15 bg-white dark:bg-slate-900 rounded-3xl sm:rounded-full shadow-[0_10px_35px_rgba(0,0,0,0.08)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.4)] border-2 border-slate-200/90 dark:border-slate-800 flex flex-col items-center py-4 sm:py-5 px-1.5 gap-2 transition-all landscape-sidebar-inner">
         
         {/* Navigation Icons filtrados por rol */}
         <nav className="flex flex-col gap-4 items-center w-full">

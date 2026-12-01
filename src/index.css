@@ -308,40 +308,42 @@ h1, h2, h3, h4, .font-heading {
   background: rgba(244, 63, 94, 0.25);
 }
 
-/* Inputs & Forms */
-.form-input, .form-select, .form-textarea {
-  width: 100%;
-  background: var(--bg-dark-input);
-  border: 1px solid var(--border-glass);
-  border-radius: 10px;
-  padding: 7px 12px;
-  line-height: 1.35;
-  color: var(--text-main);
-  font-size: 0.875rem;
-  font-family: var(--font-sans);
-  outline: none;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
+/* Inputs & Forms (inside @layer components so Tailwind utilities like pl-9 / pl-10 / pr-9 work cleanly) */
+@layer components {
+  .form-input, .form-select, .form-textarea {
+    width: 100%;
+    background: var(--bg-dark-input);
+    border: 1px solid var(--border-glass);
+    border-radius: 10px;
+    padding: 7px 12px;
+    line-height: 1.35;
+    color: var(--text-main);
+    font-size: 0.875rem;
+    font-family: var(--font-sans);
+    outline: none;
+    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  }
 
-.form-select {
-  padding-top: 6px;
-  padding-bottom: 6px;
-  line-height: 1.3;
-}
+  .form-select {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    line-height: 1.3;
+  }
 
-.form-input:focus, .form-select:focus, .form-textarea:focus {
-  border-color: var(--cyan-primary);
-  box-shadow: 0 0 0 3px var(--cyan-glow);
-}
+  .form-input:focus, .form-select:focus, .form-textarea:focus {
+    border-color: var(--cyan-primary);
+    box-shadow: 0 0 0 3px var(--cyan-glow);
+  }
 
-.form-label {
-  display: block;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin-bottom: 6px;
+  .form-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
 }
 
 /* Responsive Table */
@@ -717,6 +719,52 @@ h1, h2, h3, h4, .font-heading {
 
 [data-theme='light'] ::-webkit-scrollbar-thumb:hover {
   background: var(--brand-orange);
+}
+
+/* ==================== MOBILE LANDSCAPE (HORIZONTAL) RESPONSIVENESS ==================== */
+@media (orientation: landscape) and (max-height: 540px) {
+  .landscape-sidebar {
+    margin-top: 0.5rem !important;
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  .landscape-sidebar-inner {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+    gap: 0.25rem !important;
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    border-radius: 1rem !important;
+  }
+
+  .landscape-sidebar-inner nav {
+    gap: 0.35rem !important;
+  }
+
+  .landscape-sidebar-inner button {
+    width: 2.1rem !important;
+    height: 2.1rem !important;
+  }
+
+  .mobile-bottom-nav {
+    padding-top: 0.2rem !important;
+    padding-bottom: 0.2rem !important;
+  }
+
+  .landscape-header-wrap {
+    padding-top: 0.35rem !important;
+    padding-bottom: 0.35rem !important;
+  }
+
+  .landscape-main-card {
+    padding: 0.75rem !important;
+    border-radius: 1rem !important;
+  }
+
+  .modal-content {
+    max-height: 96dvh !important;
+  }
 }
 
 /* ==================== PRINT STYLES ==================== */

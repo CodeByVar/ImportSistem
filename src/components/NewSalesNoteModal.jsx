@@ -80,52 +80,63 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
       : Number(item.stock_now || 0);
 
     return (
-      <div className="bg-cyan-50/70 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-500/35 rounded-xl px-3 py-2 flex items-center justify-between gap-2.5 min-h-[44px] w-full">
-        <div className="flex flex-col overflow-hidden flex-1 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="font-mono font-black text-cyan-800 dark:text-cyan-300 text-xs bg-cyan-100 dark:bg-cyan-500/20 px-2 py-0.5 rounded-md shrink-0 border border-cyan-300/80 dark:border-cyan-500/30">
+      <div className="bg-cyan-50/80 dark:bg-cyan-950/35 border border-cyan-200 dark:border-cyan-500/40 rounded-xl px-3 py-2.5 flex flex-col gap-1.5 w-full shadow-2xs">
+        {/* Fila superior: Código SKU + Stock + Botón Cambiar */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            <span className="font-mono font-black text-cyan-800 dark:text-cyan-300 text-xs bg-cyan-100 dark:bg-cyan-500/25 px-2 py-0.5 rounded-md shrink-0 border border-cyan-300/80 dark:border-cyan-500/35 tracking-wide">
               {item.sku}
             </span>
-            <span className="text-xs sm:text-[13px] font-extrabold text-slate-900 dark:text-white leading-tight break-words line-clamp-2" title={item.description}>
-              {item.description}
-            </span>
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex gap-2 items-center flex-wrap">
             {isStoreOrigin ? (
-              <span className="font-extrabold text-amber-800 dark:text-amber-300 bg-amber-100/90 dark:bg-amber-500/20 px-1.5 py-0.5 rounded text-[10px]">
-                Stock Tienda (No descuenta Almacén)
+              <span className="font-extrabold text-amber-800 dark:text-amber-300 bg-amber-100/90 dark:bg-amber-500/20 px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap">
+                Stock Tienda
               </span>
             ) : (
-              <span className={`font-bold ${displayStock > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
-                Stock Almacén: {Math.max(0, displayStock)} u.
+              <span className={`text-[11px] font-extrabold whitespace-nowrap ${displayStock > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
+                Stock: {Math.max(0, displayStock)} u.
               </span>
             )}
-            <span className="font-semibold">• {item.units_per_box || 1} u/cj</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
+              • {item.units_per_box || 1} u/cj
+            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClearProduct();
+              setSearchTerm('');
+              setTimeout(() => setIsOpen(true), 50);
+            }}
+            className="p-1 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/20 rounded-lg transition-colors shrink-0 cursor-pointer"
+            title="Cambiar producto / Buscar otro"
+          >
+            <X size={15} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            onClearProduct();
-            setSearchTerm('');
-            setTimeout(() => setIsOpen(true), 50);
-          }}
-          className="p-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/20 rounded-lg transition-colors shrink-0 cursor-pointer"
-          title="Cambiar producto / Buscar otro"
+
+        {/* Fila inferior (100% ancho): Nombre COMPLETO de la herramienta sin cortes */}
+        <div
+          className="text-[13px] sm:text-sm font-extrabold text-slate-900 dark:text-white leading-snug break-words"
+          title={item.description}
         >
-          <X size={15} />
-        </button>
+          {item.description}
+        </div>
       </div>
     );
   }
 
   return (
     <div ref={containerRef} className="relative w-full">
-      <div className="relative">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+      <div className="relative flex items-center">
+        <Search
+          size={16}
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10"
+        />
         <input
           type="text"
-          className="form-input pl-9 text-xs sm:text-sm h-10 sm:h-11 w-full bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-700 rounded-xl"
+          className="form-input text-xs sm:text-sm h-10 sm:h-11 w-full bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-700 rounded-xl"
+          style={{ paddingLeft: '40px', paddingRight: searchTerm ? '36px' : '12px' }}
           placeholder="Buscar por código (SKU) o nombre..."
           value={searchTerm}
           onChange={e => {
@@ -134,6 +145,19 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
           }}
           onFocus={() => setIsOpen(true)}
         />
+        {searchTerm && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchTerm('');
+              setIsOpen(true);
+            }}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md cursor-pointer"
+            title="Limpiar búsqueda"
+          >
+            <X size={15} />
+          </button>
+        )}
       </div>
 
       {isOpen && (
@@ -194,20 +218,23 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                       setIsOpen(false);
                       setSearchTerm('');
                     }}
-                    className={`p-2 sm:p-2.5 cursor-pointer rounded-lg transition-colors ${
+                    className={`p-2.5 cursor-pointer rounded-lg transition-colors ${
                       hasStock
                         ? 'hover:bg-cyan-50 dark:hover:bg-cyan-500/20'
                         : 'bg-rose-50/40 dark:bg-rose-950/20 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                     }`}
                   >
+                    {/* Línea 1: Código SKU + Marca + Stock */}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 overflow-hidden flex-1 min-w-0">
-                        <span className="font-mono font-black text-cyan-700 dark:text-cyan-300 text-[11px] bg-cyan-50 dark:bg-cyan-500/20 px-1.5 py-0.5 rounded border border-cyan-200 dark:border-cyan-500/30 shrink-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-black text-cyan-800 dark:text-cyan-300 text-[11px] bg-cyan-50 dark:bg-cyan-500/20 px-1.5 py-0.5 rounded border border-cyan-200 dark:border-cyan-500/30 shrink-0">
                           {p.sku}
                         </span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {p.name}
-                        </span>
+                        {p.brand && (
+                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                            {p.brand}
+                          </span>
+                        )}
                       </div>
                       <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
                         hasStock 
@@ -218,6 +245,12 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                       </span>
                     </div>
 
+                    {/* Línea 2: Nombre COMPLETO de la herramienta sin recortes */}
+                    <div className="mt-1 text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                      {p.name}
+                    </div>
+
+                    {/* Línea 3: Empaque y Precios */}
                     <div className="mt-1 flex items-center gap-2 sm:gap-3 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
                       <span>Cj: {p.units_per_box || 1} u</span>
                       <span className="text-cyan-600 dark:text-cyan-400 font-bold">May: Bs {p.wholesale_price || 0}</span>
@@ -1146,10 +1179,10 @@ export default function NewSalesNoteModal({
       padding: '8px'
     }}>
       <div 
-        className="w-full max-w-[1050px] h-[94dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+        className="w-full max-w-[1050px] h-[95dvh] sm:h-auto sm:max-h-[95dvh] flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
       >
         {/* Header Compacto y Responsivo */}
-        <div className="px-3.5 py-2.5 sm:px-5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center gap-2 bg-white dark:bg-slate-900 shrink-0">
+        <div className="px-3.5 py-2 sm:px-5 sm:py-3 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center gap-2 bg-white dark:bg-slate-900 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-white shadow-md shrink-0 ${
               isRestockMode
@@ -1303,10 +1336,11 @@ export default function NewSalesNoteModal({
 
                 {/* Search Input */}
                 <div className="relative mb-3.5">
-                  <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10" />
                   <input
                     type="text"
-                    className="form-input pl-10 pr-9 h-11 sm:h-12 text-xs sm:text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-cyan-500/40 rounded-xl w-full"
+                    className="form-input h-11 sm:h-12 text-xs sm:text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-cyan-500/40 rounded-xl w-full"
+                    style={{ paddingLeft: '42px', paddingRight: '38px' }}
                     placeholder="Buscar por nombre, teléfono, código o dirección..."
                     value={customerSearch}
                     onChange={e => setCustomerSearch(e.target.value)}

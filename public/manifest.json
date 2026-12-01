@@ -4,7 +4,7 @@
   "description": "Sistema integral de control de inventario, ventas mayoristas, entregas diarias y cobranzas.",
   "start_url": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#0D0D0D",
   "theme_color": "#FF8C00",
   "lang": "es-BO",
