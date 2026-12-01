@@ -20,7 +20,10 @@ import {
   DollarSign,
   Clock,
   UserCheck,
-  X
+  X,
+  RotateCcw,
+  Printer,
+  Archive
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
 
@@ -142,12 +145,22 @@ function describeAuditEvent(log) {
     case 'NOTE_CANCELLED':
       return {
         category: 'CANCELLATIONS',
-        badgeLabel: 'NOTA ANULADA',
+        badgeLabel: 'ENVIADA A PAPELERA',
         badgeColor: '#f43f5e',
         badgeBg: 'rgba(244, 63, 94, 0.18)',
-        title: `Anuló la Nota ${log.target}`,
-        subtitle: `Cliente: ${d.customer || 'General'} • Total anulado: Bs ${fmtBs(d.total)}`,
-        changes: ['Nota marcada como ANULADA y stock devuelto al inventario']
+        title: `Envió la Nota ${log.target} a Papelera`,
+        subtitle: `Cliente/Destino: ${d.customer || 'General'} • ${d.reason || 'Guardada en Papelera'}`,
+        changes: ['Nota resguardada en Reportes → Papelera (sin pérdida de datos)']
+      };
+    case 'NOTE_RESTORED':
+      return {
+        category: 'NOTES',
+        badgeLabel: 'RESTAURADA DE PAPELERA',
+        badgeColor: '#10b981',
+        badgeBg: 'rgba(16, 185, 129, 0.18)',
+        title: `Restauró la Nota ${log.target} desde la Papelera`,
+        subtitle: `Cliente/Destino: ${d.customer || 'General'}`,
+        changes: [`Estado restaurado: ${d.restoredStatus || 'ACTIVO'}`]
       };
     case 'QUICK_STOCK_IN':
       return {
@@ -232,14 +245,17 @@ function describeAuditEvent(log) {
   }
 }
 
-export default function WeeklyDispatchesTable({ userRole = 'SUPER_ADMIN' }) {
+export default function WeeklyDispatchesTable({ userRole = 'SUPER_ADMIN', onOpenPrintNote, onStockUpdated }) {
   const [weekOffset, setWeekOffset] = useState(0);
   const { weekCode, label: weekLabel, mondayIso, sundayIso } = getWeekInfo(weekOffset);
 
-  const [reportTab, setReportTab] = useState('PRODUCTS'); // 'PRODUCTS' | 'SELLERS' | 'DAILY' | 'AUDIT'
+  const [reportTab, setReportTab] = useState('PRODUCTS'); // 'PRODUCTS' | 'SELLERS' | 'DAILY' | 'AUDIT' | 'TRASH'
   const [productsData, setProductsData] = useState([]);
   const [weekNotes, setWeekNotes] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [trashedNotes, setTrashedNotes] = useState([]);
+  const [trashSearch, setTrashSearch] = useState('');
+  const [restoringNoteId, setRestoringNoteId] = useState(null);
   const [auditCategoryFilter, setAuditCategoryFilter] = useState('ALL'); // 'ALL' | 'MODIFICATIONS' | 'CONFIRMATIONS' | 'NOTES' | 'PAYMENTS' | 'INVENTORY'
   const [auditUserFilter, setAuditUserFilter] = useState('ALL');
   const [auditSearch, setAuditSearch] = useState('');
@@ -280,10 +296,11 @@ export default function WeeklyDispatchesTable({ userRole = 'SUPER_ADMIN' }) {
       const offset = (currentPage - 1) * itemsPerPage;
       const dispatchesUrl = `/api/weekly-dispatches?weekCode=${weekCode}&mondayDate=${mondayIso}&onlyDispatched=${onlyDispatched}&brand=${encodeURIComponent(selectedBrand)}&search=${encodeURIComponent(searchTerm)}&limit=${itemsPerPage}&offset=${offset}`;
 
-      const [dispRes, notesRes, auditRes] = await Promise.all([
+      const [dispRes, notesRes, auditRes, trashRes] = await Promise.all([
         fetch(dispatchesUrl).then(r => r.json()),
         fetch('/api/sales-notes?limit=300').then(r => r.json()).catch(() => ({ success: false, data: [] })),
-        fetch('/api/audit-logs?limit=250').then(r => r.json()).catch(() => ({ success: false, data: [] }))
+        fetch('/api/audit-logs?limit=250').then(r => r.json()).catch(() => ({ success: false, data: [] })),
+        fetch('/api/trash/sales-notes').then(r => r.json()).catch(() => ({ success: false, data: [] }))
       ]);
 
       if (dispRes.success) {
@@ -305,6 +322,10 @@ export default function WeeklyDispatchesTable({ userRole = 'SUPER_ADMIN' }) {
 
       if (auditRes.success && Array.isArray(auditRes.data)) {
         setAuditLogs(auditRes.data);
+      }
+
+      if (trashRes.success && Array.isArray(trashRes.data)) {
+        setTrashedNotes(trashRes.data);
       }
 
       if (brands.length <= 1) {
@@ -770,7 +791,25 @@ export default function WeeklyDispatchesTable({ userRole = 'SUPER_ADMIN' }) {
           }}
         >
           <ShieldCheck size={15} />
-          <span>4. Actividad & Auditoría de Usuarios ({enrichedAuditLogs.length})</span>
+          <span>4. Actividad & Auditoría ({enrichedAuditLogs.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setReportTab('TRASH')}
+          className="btn"
+          style={{
+            padding: '8px 16px',
+            borderRadius: '10px',
+            fontSize: '0.8rem',
+            fontWeight: 800,
+            background: reportTab === 'TRASH' ? '#e11d48' : 'rgba(225, 29, 72, 0.08)',
+            color: reportTab === 'TRASH' ? '#ffffff' : '#fb7185',
+            border: '1px solid rgba(225, 29, 72, 0.3)'
+          }}
+        >
+          <Trash2 size={15} />
+          <span>5. Papelera ({trashedNotes.length})</span>
         </button>
       </div>
 
@@ -1436,6 +1475,205 @@ export default function WeeklyDispatchesTable({ userRole = 'SUPER_ADMIN' }) {
           </div>
         </div>
       )}
+
+      {/* ==================== TAB 5: PAPELERA (NOTAS Y REPOSICIONES ELIMINADAS) ==================== */}
+      {reportTab === 'TRASH' && (() => {
+        const canRestore = ['SUPER_ADMIN', 'ADMIN'].includes(userRole);
+        const q = trashSearch.trim().toLowerCase();
+        const filteredTrash = trashedNotes.filter(n => {
+          if (!q) return true;
+          const itemsText = (n.items || []).map(it => `${it.sku || ''} ${it.description || ''}`).join(' ');
+          return `${n.note_code || ''} ${n.customer_name || ''} ${n.seller_name || ''} ${n.deleted_by || ''} ${n.delete_reason || ''} ${itemsText}`
+            .toLowerCase()
+            .includes(q);
+        });
+
+        const handleRestoreTrashedNote = async (note) => {
+          if (!window.confirm(`¿Restaurar la nota ${note.note_code} (${note.customer_name}) desde la Papelera?\n\nVolverá a aparecer activa en Orden del Día y en el Historial de Notas.`)) {
+            return;
+          }
+          setRestoringNoteId(note.id);
+          try {
+            const res = await fetch(`/api/trash/sales-notes/${note.id}/restore`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' }
+            }).then(r => r.json());
+            if (res.success) {
+              await fetchWeekReportData();
+              if (onStockUpdated) onStockUpdated();
+            } else {
+              alert('Error al restaurar: ' + (res.error || 'Error desconocido'));
+            }
+          } catch (err) {
+            alert('Error de conexión: ' + err.message);
+          } finally {
+            setRestoringNoteId(null);
+          }
+        };
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Banner informativo Papelera */}
+            <div style={{
+              padding: '14px 18px',
+              borderRadius: '12px',
+              background: 'rgba(225, 29, 72, 0.07)',
+              border: '1px solid rgba(225, 29, 72, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Archive size={20} color="#e11d48" />
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-main)' }}>
+                    Papelera de Respaldo — Cero Pérdida de Datos ({trashedNotes.length} {trashedNotes.length === 1 ? 'registro' : 'registros'})
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                    Todas las notas de venta y reposiciones eliminadas se conservan aquí con sus productos, usuario y fecha de eliminación.
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ position: 'relative', minWidth: '240px', flex: '0 1 320px' }}>
+                <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Buscar por código, cliente o usuario..."
+                  value={trashSearch}
+                  onChange={e => setTrashSearch(e.target.value)}
+                  style={{ paddingLeft: '32px', fontSize: '0.78rem' }}
+                />
+              </div>
+            </div>
+
+            <div className="data-table-container">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Tipo</th>
+                    <th>Cliente / Destino</th>
+                    <th>Productos / Cajas</th>
+                    <th style={{ textAlign: 'right' }}>Monto (Bs)</th>
+                    <th>Eliminado Por & Fecha</th>
+                    <th style={{ textAlign: 'center' }}>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTrash.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                        {trashedNotes.length === 0
+                          ? 'La Papelera está vacía. Ninguna nota o reposición ha sido eliminada todavía.'
+                          : 'No se encontraron notas eliminadas con esa búsqueda.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredTrash.map(n => {
+                      const isRestock = n.note_type === 'REPOSICION_TIENDA' || String(n.note_code || '').startsWith('REP-');
+                      const deletedAtStr = n.deleted_at || n.updated_at || n.date || '-';
+                      return (
+                        <tr key={n.id}>
+                          <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 900, color: '#fb7185' }}>
+                            {n.note_code}
+                          </td>
+                          <td>
+                            <span
+                              className={isRestock ? 'badge badge-indigo' : 'badge badge-amber'}
+                              style={{ fontSize: '0.70rem' }}
+                            >
+                              {isRestock ? 'REPOSICIÓN' : 'VENTA'}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 800, color: 'var(--text-main)' }}>
+                              {n.customer_name}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                              Fecha nota: {n.date} • Vendedor: {n.seller_name || '-'}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700, fontSize: '0.80rem', color: 'var(--text-main)' }}>
+                              {n.total_boxes || 0} cajas ({n.items_count || (n.items || []).length} ítems)
+                            </div>
+                            {Array.isArray(n.items) && n.items.length > 0 && (
+                              <div style={{ fontSize: '0.70rem', color: 'var(--text-muted)', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {n.items.map(it => `${it.sku} (${it.sale_mode === 'CAJA' ? `${it.boxes_count}cj` : `${it.quantity}u`})`).join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 800 }}>
+                            {isRestock ? (
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Sin cobro</span>
+                            ) : (
+                              `Bs ${Number(n.total_amount || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 800, fontSize: '0.78rem', color: '#fb7185' }}>
+                              {n.deleted_by || 'USUARIO'}
+                            </div>
+                            <div style={{ fontSize: '0.70rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                              {deletedAtStr}
+                            </div>
+                            {n.delete_reason && (
+                              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                {n.delete_reason}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              {onOpenPrintNote && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      const full = await fetch(`/api/sales-notes/${n.id}`).then(r => r.json());
+                                      if (full.success && full.data) onOpenPrintNote(full.data);
+                                    } catch (e) {
+                                      console.error(e);
+                                    }
+                                  }}
+                                  className="btn btn-secondary"
+                                  style={{ padding: '4px 8px', fontSize: '0.72rem', gap: '4px' }}
+                                  title="Ver detalle completo de la nota eliminada"
+                                >
+                                  <Printer size={12} />
+                                  <span>Ver</span>
+                                </button>
+                              )}
+
+                              {canRestore && (
+                                <button
+                                  type="button"
+                                  disabled={restoringNoteId === n.id}
+                                  onClick={() => handleRestoreTrashedNote(n)}
+                                  className="btn btn-emerald"
+                                  style={{ padding: '4px 9px', fontSize: '0.72rem', gap: '4px' }}
+                                  title="Restaurar nota desde la Papelera"
+                                >
+                                  <RotateCcw size={12} className={restoringNoteId === n.id ? 'animate-spin' : ''} />
+                                  <span>{restoringNoteId === n.id ? 'Restaurando...' : 'Restaurar'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

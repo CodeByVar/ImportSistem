@@ -57,6 +57,7 @@ export default function SalesNotesTab({
     const localToday = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
     return { dateIso: localToday, dateFull: 'HOY' };
   });
+  const [localDailyRefresh, setLocalDailyRefresh] = useState(0);
 
   const userRole = getActiveRoleFallback(currentUser);
   const isWarehouse = userRole === 'ALMACEN';
@@ -86,14 +87,24 @@ export default function SalesNotesTab({
   }, [fetchNotes, refreshTrigger]);
 
   const handleCancelNote = async (note) => {
-    if (!window.confirm(`¿Estás seguro de anular la nota ${note.note_code}? El stock de sus productos será devuelto inmediatamente al inventario.`)) {
+    const isRestock = note.note_type === 'REPOSICION_TIENDA' || String(note.note_code || '').startsWith('REP-');
+    const confirmText = isRestock
+      ? `¿Seguro que quieres borrar la reposición ${note.note_code} y enviarla a la Papelera?\n\nNo se perderá ningún dato: podrás revisarla o restaurarla en Reportes → Papelera.`
+      : `¿Seguro que quieres borrar la nota ${note.note_code} (${note.customer_name}) y enviarla a la Papelera?\n\n• Si ya descontó stock de Almacén, se repondrá automáticamente.\n• No se perderá ningún dato: quedará guardada en Reportes → Papelera.`;
+
+    if (!window.confirm(confirmText)) {
       return;
     }
 
     try {
-      const res = await fetch(`/api/sales-notes/${note.id}`, { method: 'DELETE' }).then(r => r.json());
+      const res = await fetch(`/api/sales-notes/${note.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Enviada a Papelera desde Historial de Notas' })
+      }).then(r => r.json());
       if (res.success) {
         fetchNotes();
+        setLocalDailyRefresh(prev => prev + 1);
       } else {
         alert('Error: ' + res.error);
       }
@@ -117,7 +128,7 @@ export default function SalesNotesTab({
         onNavigateToWeekly={onNavigateToWeekly}
         onActiveDateChange={setActiveDayInfo}
         onOrderDelivered={fetchNotes}
-        refreshTrigger={refreshTrigger}
+        refreshTrigger={(refreshTrigger || 0) + localDailyRefresh}
       />
 
       {/* 2. RESUMEN FINANCIERO DE NOTAS (PARA ALMACÉN: SOLO COBROS DEL DÍA EN EFECTIVO Y QR) */}

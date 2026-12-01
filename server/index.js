@@ -2944,6 +2944,8 @@ app.get('/api/sales-notes', (req, res) => {
     if (status && status !== 'TODAS') {
       query += ` AND sn.status = ? `;
       params.push(status);
+    } else if (req.query.includeTrash !== 'true') {
+      query += ` AND COALESCE(sn.status, '') != 'ANULADO' `;
     }
 
     if (noteType && noteType !== 'TODAS') {
@@ -2966,6 +2968,8 @@ app.get('/api/sales-notes', (req, res) => {
     if (status && status !== 'TODAS') {
       countQuery += ' AND status = ?';
       countParams.push(status);
+    } else if (req.query.includeTrash !== 'true') {
+      countQuery += " AND COALESCE(status, '') != 'ANULADO'";
     }
     if (noteType && noteType !== 'TODAS') {
       countQuery += " AND COALESCE(note_type, 'VENTA') = ?";
@@ -4235,18 +4239,29 @@ app.post('/api/sales-notes/:id/confirm-restock', (req, res) => {
   }
 });
 
-// Anular nota de venta y reponer inventario
-app.delete('/api/sales-notes/:id', requireRoles('SUPER_ADMIN', 'ADMIN', 'VENTAS'), (req, res) => {
+// Enviar nota de venta o reposición a PAPELERA (Soft Delete: nunca se pierde ningún dato)
+app.delete('/api/sales-notes/:id', requireRoles('SUPER_ADMIN', 'ADMIN', 'VENTAS', 'ALMACEN'), (req, res) => {
+  const deleteReason = String(req.body?.reason || '').trim();
+  const deletedBy = (req.user?.name || req.user?.username || 'USUARIO').toUpperCase();
+
   const tx = db.transaction(() => {
     const note = db.prepare('SELECT * FROM sales_notes WHERE id = ?').get(req.params.id);
     if (!note) throw new Error('Nota no encontrada');
-    if (note.status === 'ANULADO') throw new Error('La nota ya se encuentra anulada.');
+    if (note.status === 'ANULADO') throw new Error('La nota ya se encuentra en la Papelera.');
+
     logSecurityEvent(db, {
       action: 'NOTE_CANCELLED',
       actorUser: req.user,
       target: note.note_code || `note:${req.params.id}`,
       ip: getClientIp(req),
-      details: { customer: note.customer_name, total: note.total_amount }
+      details: {
+        actor_name: deletedBy,
+        customer: note.customer_name,
+        note_type: note.note_type || 'VENTA',
+        total: note.total_amount,
+        total_boxes: note.total_boxes,
+        reason: deleteReason || 'Enviado a Papelera'
+      }
     });
 
     // Reponer stock SOLO si el stock fue descontado previamente de Almacén (stock_deducted === 1) y el ítem salió de Almacén
@@ -4262,18 +4277,113 @@ app.delete('/api/sales-notes/:id', requireRoles('SUPER_ADMIN', 'ADMIN', 'VENTAS'
       db.prepare('DELETE FROM inventory_movements WHERE reference = ?').run(note.note_code);
     }
 
-    // Cambiar estado a ANULADO
-    db.prepare("UPDATE sales_notes SET status = 'ANULADO', delivery_status = 'CANCELADO', stock_deducted = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(req.params.id);
+    // Mover a PAPELERA (status = 'ANULADO', guardando quién y cuándo la movió)
+    db.prepare(`
+      UPDATE sales_notes SET
+        status = 'ANULADO',
+        delivery_status = 'CANCELADO',
+        stock_deducted = 0,
+        deleted_at = CURRENT_TIMESTAMP,
+        deleted_by = ?,
+        delete_reason = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(deletedBy, deleteReason, req.params.id);
 
-    // Sincronizar estado en orden del día
+    // Sincronizar estado en orden del día (se ocultará de la vista activa)
     db.prepare("UPDATE daily_dispatch_orders SET status = 'CANCELADO', updated_at = CURRENT_TIMESTAMP WHERE sales_note_id = ?").run(req.params.id);
+
+    return { noteCode: note.note_code, isRestock: note.note_type === 'REPOSICION_TIENDA' };
+  });
+
+  try {
+    const result = tx();
+    res.json({
+      success: true,
+      message: result.isRestock
+        ? `Reposición ${result.noteCode} enviada a la Papelera (puedes verla o restaurarla en Reportes → Papelera).`
+        : `Nota ${result.noteCode} enviada a la Papelera y stock sincronizado (disponible en Reportes → Papelera).`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ==================== PAPELERA (NOTAS Y REPOSICIONES ELIMINADAS - CERO PÉRDIDA DE DATOS) ====================
+app.get('/api/trash/sales-notes', (req, res) => {
+  try {
+    const trashed = db.prepare(`
+      SELECT 
+        sn.*,
+        (SELECT COUNT(id) FROM sales_note_items WHERE note_id = sn.id) AS items_count
+      FROM sales_notes sn
+      WHERE sn.status = 'ANULADO'
+      ORDER BY COALESCE(sn.deleted_at, sn.updated_at) DESC, sn.id DESC
+      LIMIT 300
+    `).all();
+
+    const getItemsStmt = db.prepare('SELECT id, sku, description, sale_mode, boxes_count, units_per_box, quantity, unit_price, subtotal, warehouse_source FROM sales_note_items WHERE note_id = ?');
+    const enriched = trashed.map(n => ({
+      ...n,
+      items: getItemsStmt.all(n.id)
+    }));
+
+    res.json({ success: true, data: enriched });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/trash/sales-notes/:id/restore', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) => {
+  const restoredBy = (req.user?.name || req.user?.username || 'ADMIN').toUpperCase();
+  const tx = db.transaction(() => {
+    const note = db.prepare('SELECT * FROM sales_notes WHERE id = ?').get(req.params.id);
+    if (!note) throw new Error('Nota no encontrada en la Papelera.');
+    if (note.status !== 'ANULADO') throw new Error('Esta nota ya está activa.');
+
+    const isRestock = note.note_type === 'REPOSICION_TIENDA' || String(note.note_code || '').startsWith('REP-');
+    const restoredStatus = isRestock
+      ? 'EN_CURSO'
+      : (Number(note.balance_amount || 0) <= 0 ? 'PAGADO' : 'PENDIENTE');
+    const restoredDelivery = isRestock ? 'EN_CURSO' : 'PENDIENTE';
+
+    db.prepare(`
+      UPDATE sales_notes SET
+        status = ?,
+        delivery_status = ?,
+        deleted_at = NULL,
+        deleted_by = NULL,
+        delete_reason = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(restoredStatus, restoredDelivery, req.params.id);
+
+    db.prepare(`
+      UPDATE daily_dispatch_orders SET
+        status = 'PENDIENTE',
+        updated_at = CURRENT_TIMESTAMP
+      WHERE sales_note_id = ?
+    `).run(req.params.id);
+
+    logSecurityEvent(db, {
+      action: 'NOTE_RESTORED',
+      actorUser: req.user,
+      target: note.note_code,
+      ip: getClientIp(req),
+      details: {
+        actor_name: restoredBy,
+        customer: note.customer_name,
+        note_type: note.note_type || 'VENTA',
+        restoredStatus
+      }
+    });
 
     return { noteCode: note.note_code };
   });
 
   try {
     const result = tx();
-    res.json({ success: true, message: `Nota ${result.noteCode} anulada y el stock fue repuesto al inventario.` });
+    res.json({ success: true, message: `Nota ${result.noteCode} restaurada correctamente desde la Papelera.` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -4306,7 +4416,9 @@ app.get('/api/daily-orders', (req, res) => {
         sn.seller_name AS note_seller_name
       FROM daily_dispatch_orders ddo
       LEFT JOIN sales_notes sn ON ddo.sales_note_id = sn.id
-      WHERE ddo.date = ? 
+      WHERE ddo.date = ?
+        AND COALESCE(ddo.status, '') != 'CANCELADO'
+        AND COALESCE(sn.status, '') != 'ANULADO'
       ORDER BY ddo.row_num ASC, ddo.id ASC
     `).all(date);
 

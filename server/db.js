@@ -437,6 +437,9 @@ export function initDatabase() {
   addSnCol('note_type', "TEXT DEFAULT 'VENTA'"); // 'VENTA' | 'REPOSICION_TIENDA'
   addSnCol('restock_confirmed_by', 'TEXT'); // Quién confirmó recepción física en tienda
   addSnCol('pending_stock_arrival', 'INTEGER DEFAULT 0'); // 1 si se vendió mercadería recién llegada sin cargar aún a inventario
+  addSnCol('deleted_at', 'TEXT'); // Fecha/hora en que se movió a Papelera
+  addSnCol('deleted_by', 'TEXT'); // Usuario que movió la nota a Papelera
+  addSnCol('delete_reason', 'TEXT'); // Motivo opcional de envío a Papelera
 
   // Migrate users columns for profile photo (avatar_url)
   const userCols = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);

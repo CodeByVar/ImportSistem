@@ -516,8 +516,46 @@ export default function DailyOrdersSection({
     ]);
   };
 
-  // Remove a row
-  const handleRemoveRow = (index) => {
+  // Remove a row (Con confirmación segura y envío real a PAPELERA si está vinculada a una Nota o Reposición)
+  const handleRemoveRow = async (index) => {
+    const row = rows[index];
+    if (!row) return;
+
+    if (row.sales_note_id) {
+      const code = row.sales_note_code || `#${row.sales_note_id}`;
+      const label = row.activity_or_customer || 'esta nota';
+      const confirmed = window.confirm(
+        `¿Seguro que quieres borrar ${code} (${label}) y enviarla a la Papelera?\n\n• Se quitará de la Orden del Día y de las notas activas.\n• Ningún dato se pierde: quedará guardada en Reportes → Papelera para consultarla o restaurarla.`
+      );
+      if (!confirmed) return;
+
+      try {
+        const res = await fetch(`/api/sales-notes/${row.sales_note_id}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Eliminada desde Orden del Día' })
+        }).then(r => r.json());
+
+        if (res.success) {
+          setRows(prev => prev.filter((_, i) => i !== index));
+          setToast(res.message || `Nota ${code} enviada a la Papelera.`);
+          setTimeout(() => setToast(''), 4500);
+          if (onOrderDelivered) onOrderDelivered();
+          await fetchDailyOrders();
+        } else {
+          setErrorMsg(res.error || 'No se pudo enviar la nota a la Papelera.');
+        }
+      } catch (err) {
+        setErrorMsg('Error al enviar a la Papelera: ' + err.message);
+      }
+      return;
+    }
+
+    // Fila manual (sin nota vinculada)
+    const manualLabel = (row.activity_or_customer || '').trim();
+    if (manualLabel && !window.confirm(`¿Seguro que quieres quitar la fila manual "${manualLabel}"?`)) {
+      return;
+    }
     setRows(prev => prev.filter((_, i) => i !== index));
   };
 

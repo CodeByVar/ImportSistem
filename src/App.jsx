@@ -434,6 +434,10 @@ export default function App() {
               <WeeklyDispatchesTable 
                 onStockUpdated={fetchData} 
                 userRole={currentUser?.role}
+                onOpenPrintNote={(note) => {
+                  setPrintNoteData(note);
+                  setIsPrintNoteModalOpen(true);
+                }}
               />
             )}
 
