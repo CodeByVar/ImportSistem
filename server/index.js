@@ -4530,15 +4530,18 @@ app.post('/api/daily-orders/save', (req, res) => {
         ) VALUES (?, ?, ?, ?, ?, ?)
       `);
 
-      sideItems.forEach((s, index) => {
+      const sectionCounters = {};
+      sideItems.forEach((s) => {
         if (s.title && s.title.trim()) {
+          const sec = s.section || 'PENDIENTES';
+          sectionCounters[sec] = (sectionCounters[sec] || 0) + 1;
           insertSide.run(
             date,
-            s.section || 'PENDIENTES',
+            sec,
             s.title.trim(),
             s.status || 'PENDIENTE',
             s.notes || '',
-            index + 1
+            sectionCounters[sec]
           );
         }
       });

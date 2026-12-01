@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   ClipboardList, 
   User, 
@@ -25,9 +25,177 @@ import {
   Sunset,
   Pencil,
   Phone,
-  Store
+  Store,
+  Search
 } from 'lucide-react';
 import DeliveryConfirmModal from './DeliveryConfirmModal';
+
+// Selector buscable de Clientes registrados y Notas recientes para los 4 paneles inferiores
+function SideCustomerPicker({
+  value,
+  onChange,
+  onSelectNoteCode,
+  customers = [],
+  recentNotes = [],
+  placeholder = 'Seleccionar o buscar cliente...',
+  accentColor = 'var(--text-main)'
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const options = useMemo(() => {
+    const q = String(value || '').trim().toLowerCase();
+    // Map latest note per customer name for quick reference
+    const latestNoteByCustomer = new Map();
+    for (const n of recentNotes) {
+      if (!n?.customer_name || n.status === 'ANULADO') continue;
+      const key = n.customer_name.trim().toUpperCase();
+      if (!latestNoteByCustomer.has(key)) {
+        latestNoteByCustomer.set(key, n);
+      }
+    }
+
+    const combined = [];
+    const seenNames = new Set();
+
+    // 1. Clientes registrados en la cartera
+    for (const c of customers) {
+      const nameUpper = String(c.name || '').trim().toUpperCase();
+      if (!nameUpper) continue;
+      seenNames.add(nameUpper);
+      const lastNote = latestNoteByCustomer.get(nameUpper);
+      combined.push({
+        key: `cust-${c.id}`,
+        name: nameUpper,
+        phone: c.phone || '',
+        address: c.address || '',
+        noteCode: lastNote?.note_code || '',
+        noteStatus: lastNote?.status || ''
+      });
+    }
+
+    // 2. Clientes que aparecen en notas recientes aunque no estén en tabla customers
+    for (const [nameUpper, n] of latestNoteByCustomer.entries()) {
+      if (seenNames.has(nameUpper)) continue;
+      combined.push({
+        key: `note-${n.id}`,
+        name: nameUpper,
+        phone: n.customer_phone || '',
+        address: n.delivery_destination || n.customer_address || '',
+        noteCode: n.note_code || '',
+        noteStatus: n.status || ''
+      });
+    }
+
+    if (!q) return combined.slice(0, 30);
+    return combined
+      .filter(opt =>
+        opt.name.toLowerCase().includes(q) ||
+        opt.phone.toLowerCase().includes(q) ||
+        opt.noteCode.toLowerCase().includes(q)
+      )
+      .slice(0, 30);
+  }, [customers, recentNotes, value]);
+
+  return (
+    <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <Search
+          size={12}
+          style={{
+            position: 'absolute',
+            left: '8px',
+            color: 'var(--text-muted)',
+            pointerEvents: 'none',
+            opacity: 0.75
+          }}
+        />
+        <input
+          type="text"
+          className="form-input"
+          placeholder={placeholder}
+          value={value || ''}
+          onFocus={() => setIsOpen(true)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setIsOpen(true);
+          }}
+          style={{
+            fontSize: '0.77rem',
+            padding: '5px 8px 5px 26px',
+            width: '100%',
+            color: accentColor,
+            fontWeight: 700
+          }}
+        />
+      </div>
+
+      {isOpen && (
+        <div
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl rounded-xl"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            right: 0,
+            zIndex: 60,
+            maxHeight: '210px',
+            overflowY: 'auto',
+            padding: '4px'
+          }}
+        >
+          {options.length === 0 ? (
+            <div className="px-2.5 py-2 text-[11px] text-slate-400 text-center">
+              Sin clientes coincidentes — puedes escribir el nombre manualmente.
+            </div>
+          ) : (
+            options.map(opt => (
+              <button
+                key={opt.key}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onChange(opt.name);
+                  if (opt.noteCode && onSelectNoteCode) {
+                    onSelectNoteCode(opt.noteCode);
+                  }
+                  setIsOpen(false);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-orange-50 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                    {opt.name}
+                  </div>
+                  {(opt.phone || opt.address) && (
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {opt.phone ? `Tel: ${opt.phone}` : ''}{opt.phone && opt.address ? ' • ' : ''}{opt.address}
+                    </div>
+                  )}
+                </div>
+                {opt.noteCode && (
+                  <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30 shrink-0">
+                    {opt.noteCode}
+                  </span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const DAYS_OF_WEEK = [
   { key: 'LUNES', label: 'LUNES', dayIndex: 1 },
@@ -173,7 +341,7 @@ export default function DailyOrdersSection({
       if (res.success) {
         setToast(res.message || 'Reposición confirmada como recibida en tienda.');
         setTimeout(() => setToast(''), 4000);
-        fetchDayOrders();
+        fetchDailyOrders();
         onOrderDelivered && onOrderDelivered();
       } else {
         alert(res.error || 'No se pudo confirmar la reposición.');
@@ -215,6 +383,26 @@ export default function DailyOrdersSection({
   const [dateSalesNotes, setDateSalesNotes] = useState([]);
   const [truckReservations, setTruckReservations] = useState([]);
   const [preReservaSalesNotes, setPreReservaSalesNotes] = useState([]);
+  const [customersList, setCustomersList] = useState([]);
+  const [recentSalesNotes, setRecentSalesNotes] = useState([]);
+
+  // Cargar cartera de clientes registrados y notas recientes para vincular los 4 paneles inferiores
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch('/api/customers').then(r => r.json()).catch(() => ({ success: false })),
+      fetch('/api/sales-notes?limit=150').then(r => r.json()).catch(() => ({ success: false }))
+    ]).then(([custRes, notesRes]) => {
+      if (!active) return;
+      if (custRes?.success && Array.isArray(custRes.data)) {
+        setCustomersList(custRes.data);
+      }
+      if (notesRes?.success && Array.isArray(notesRes.data)) {
+        setRecentSalesNotes(notesRes.data);
+      }
+    });
+    return () => { active = false; };
+  }, [refreshTrigger]);
   
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -1695,33 +1883,78 @@ export default function DailyOrdersSection({
             ) : (
               pendientesList.map((item, idx) => {
                 const realIndex = sideItems.indexOf(item);
+                const orderNum = idx + 1;
                 return (
-                  <div key={idx} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '5px',
+                      padding: '7px 8px',
+                      borderRadius: '10px',
+                      background: 'rgba(244, 63, 94, 0.04)',
+                      border: '1px solid rgba(244, 63, 94, 0.16)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <span
+                        title={`Pedido N° ${orderNum}`}
+                        style={{
+                          minWidth: '24px',
+                          height: '24px',
+                          borderRadius: '7px',
+                          background: 'rgba(244, 63, 94, 0.14)',
+                          color: 'var(--rose-danger)',
+                          fontSize: '0.72rem',
+                          fontWeight: 900,
+                          fontFamily: 'var(--font-mono)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        #{orderNum}
+                      </span>
+                      <SideCustomerPicker
+                        value={item.title || ''}
+                        onChange={(val) => handleSideItemChange(realIndex, 'title', val)}
+                        onSelectNoteCode={(code) => {
+                          if (!item.notes) handleSideItemChange(realIndex, 'notes', `Nota ${code}`);
+                        }}
+                        customers={customersList}
+                        recentNotes={recentSalesNotes}
+                        placeholder="Elegir cliente registrado..."
+                      />
+                      <select
+                        className="form-select"
+                        value={item.status || 'PENDIENTE'}
+                        onChange={e => handleSideItemChange(realIndex, 'status', e.target.value)}
+                        style={{ width: '96px', fontSize: '0.70rem', padding: '4px 6px', fontWeight: 700, flexShrink: 0 }}
+                      >
+                        <option value="PENDIENTE">PENDIENTE</option>
+                        <option value="EN RUTA">EN RUTA</option>
+                        <option value="ENTREGADO">ENTREGADO</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSideItem(realIndex)}
+                        className="btn btn-secondary"
+                        style={{ padding: '4px', border: 'none', color: '#fb7185', flexShrink: 0 }}
+                        title="Eliminar"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                     <input
                       type="text"
                       className="form-input"
-                      placeholder="Cliente o pedido..."
-                      value={item.title || ''}
-                      onChange={e => handleSideItemChange(realIndex, 'title', e.target.value)}
-                      style={{ fontSize: '0.78rem', padding: '5px 8px', flex: 1 }}
+                      placeholder="N° nota o detalle de entrega (opcional)..."
+                      value={item.notes || ''}
+                      onChange={e => handleSideItemChange(realIndex, 'notes', e.target.value)}
+                      style={{ fontSize: '0.72rem', padding: '4px 8px', width: '100%' }}
                     />
-                    <select
-                      className="form-select"
-                      value={item.status || 'PENDIENTE'}
-                      onChange={e => handleSideItemChange(realIndex, 'status', e.target.value)}
-                      style={{ width: '100px', fontSize: '0.72rem', padding: '4px' }}
-                    >
-                      <option value="PENDIENTE">PENDIENTE</option>
-                      <option value="EN RUTA">EN RUTA</option>
-                      <option value="ENTREGADO">ENTREGADO</option>
-                    </select>
-                    <button
-                      onClick={() => handleRemoveSideItem(realIndex)}
-                      className="btn btn-secondary"
-                      style={{ padding: '4px', border: 'none', color: '#fb7185' }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
                   </div>
                 );
               })
@@ -1764,23 +1997,68 @@ export default function DailyOrdersSection({
             ) : (
               tareasHacerList.map((item, idx) => {
                 const realIndex = sideItems.indexOf(item);
+                const orderNum = idx + 1;
                 return (
-                  <div key={idx} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '5px',
+                      padding: '7px 8px',
+                      borderRadius: '10px',
+                      background: 'rgba(99, 102, 241, 0.04)',
+                      border: '1px solid rgba(99, 102, 241, 0.16)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <span
+                        title={`Pedido N° ${orderNum}`}
+                        style={{
+                          minWidth: '24px',
+                          height: '24px',
+                          borderRadius: '7px',
+                          background: 'rgba(99, 102, 241, 0.14)',
+                          color: 'var(--indigo-brand)',
+                          fontSize: '0.72rem',
+                          fontWeight: 900,
+                          fontFamily: 'var(--font-mono)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        #{orderNum}
+                      </span>
+                      <SideCustomerPicker
+                        value={item.title || ''}
+                        onChange={(val) => handleSideItemChange(realIndex, 'title', val)}
+                        onSelectNoteCode={(code) => {
+                          if (!item.notes) handleSideItemChange(realIndex, 'notes', `Pedido ${code}`);
+                        }}
+                        customers={customersList}
+                        recentNotes={recentSalesNotes}
+                        placeholder="Cliente de la lista..."
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSideItem(realIndex)}
+                        className="btn btn-secondary"
+                        style={{ padding: '4px', border: 'none', color: '#fb7185', flexShrink: 0 }}
+                        title="Eliminar"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                     <input
                       type="text"
                       className="form-input"
-                      placeholder="Tarea o lista de empaque..."
-                      value={item.title || ''}
-                      onChange={e => handleSideItemChange(realIndex, 'title', e.target.value)}
-                      style={{ fontSize: '0.78rem', padding: '5px 8px', flex: 1, color: 'var(--text-main)' }}
+                      placeholder="Detalle de lista / productos a preparar..."
+                      value={item.notes || ''}
+                      onChange={e => handleSideItemChange(realIndex, 'notes', e.target.value)}
+                      style={{ fontSize: '0.72rem', padding: '4px 8px', width: '100%' }}
                     />
-                    <button
-                      onClick={() => handleRemoveSideItem(realIndex)}
-                      className="btn btn-secondary"
-                      style={{ padding: '4px', border: 'none', color: '#fb7185' }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
                   </div>
                 );
               })
@@ -1823,23 +2101,69 @@ export default function DailyOrdersSection({
             ) : (
               correccionesList.map((item, idx) => {
                 const realIndex = sideItems.indexOf(item);
+                const orderNum = idx + 1;
                 return (
-                  <div key={idx} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '5px',
+                      padding: '7px 8px',
+                      borderRadius: '10px',
+                      background: 'rgba(245, 158, 11, 0.05)',
+                      border: '1px solid rgba(245, 158, 11, 0.2)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <span
+                        title={`Corrección N° ${orderNum}`}
+                        style={{
+                          minWidth: '24px',
+                          height: '24px',
+                          borderRadius: '7px',
+                          background: 'rgba(245, 158, 11, 0.16)',
+                          color: '#d97706',
+                          fontSize: '0.72rem',
+                          fontWeight: 900,
+                          fontFamily: 'var(--font-mono)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        #{orderNum}
+                      </span>
+                      <SideCustomerPicker
+                        value={item.title || ''}
+                        onChange={(val) => handleSideItemChange(realIndex, 'title', val)}
+                        onSelectNoteCode={(code) => {
+                          if (!item.notes) handleSideItemChange(realIndex, 'notes', `Nota ${code} - `);
+                        }}
+                        customers={customersList}
+                        recentNotes={recentSalesNotes}
+                        placeholder="Cliente de la nota..."
+                        accentColor="#d97706"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSideItem(realIndex)}
+                        className="btn btn-secondary"
+                        style={{ padding: '4px', border: 'none', color: '#fb7185', flexShrink: 0 }}
+                        title="Eliminar"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                     <input
                       type="text"
                       className="form-input"
-                      placeholder="Ej: XIMENA SILES - corregir precio..."
-                      value={item.title || ''}
-                      onChange={e => handleSideItemChange(realIndex, 'title', e.target.value)}
-                      style={{ fontSize: '0.78rem', padding: '5px 8px', flex: 1, color: 'var(--amber-warning)', fontWeight: 600 }}
+                      placeholder="Ej: Nota IR1... - corregir precio o cantidad..."
+                      value={item.notes || ''}
+                      onChange={e => handleSideItemChange(realIndex, 'notes', e.target.value)}
+                      style={{ fontSize: '0.72rem', padding: '4px 8px', width: '100%' }}
                     />
-                    <button
-                      onClick={() => handleRemoveSideItem(realIndex)}
-                      className="btn btn-secondary"
-                      style={{ padding: '4px', border: 'none', color: '#fb7185' }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
                   </div>
                 );
               })
@@ -1899,8 +2223,8 @@ export default function DailyOrdersSection({
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
-            maxHeight: '340px',
-            overflowY: 'auto',
+            maxHeight: truckGroups.length > 0 ? '340px' : 'none',
+            overflowY: truckGroups.length > 0 ? 'auto' : 'visible',
             paddingRight: '4px'
           }}>
             {/* Si no hay nada */}
@@ -2054,24 +2378,69 @@ export default function DailyOrdersSection({
                 )}
                 {esperaReservaSideList.map((item, idx) => {
                   const realIndex = sideItems.indexOf(item);
+                  const orderNum = idx + 1;
                   return (
-                    <div key={idx} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '5px',
+                        padding: '7px 8px',
+                        borderRadius: '10px',
+                        background: 'rgba(6, 182, 212, 0.05)',
+                        border: '1px solid rgba(6, 182, 212, 0.2)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <span
+                          title={`Reserva N° ${orderNum}`}
+                          style={{
+                            minWidth: '24px',
+                            height: '24px',
+                            borderRadius: '7px',
+                            background: 'rgba(6, 182, 212, 0.16)',
+                            color: 'var(--cyan-primary)',
+                            fontSize: '0.72rem',
+                            fontWeight: 900,
+                            fontFamily: 'var(--font-mono)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                          }}
+                        >
+                          #{orderNum}
+                        </span>
+                        <SideCustomerPicker
+                          value={item.title || ''}
+                          onChange={(val) => handleSideItemChange(realIndex, 'title', val)}
+                          onSelectNoteCode={(code) => {
+                            if (!item.notes) handleSideItemChange(realIndex, 'notes', `Reserva ${code}`);
+                          }}
+                          customers={customersList}
+                          recentNotes={recentSalesNotes}
+                          placeholder="Cliente en espera de reserva..."
+                          accentColor="var(--cyan-primary)"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSideItem(realIndex)}
+                          className="btn btn-secondary"
+                          style={{ padding: '4px', border: 'none', color: '#fb7185', flexShrink: 0 }}
+                          title="Eliminar"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                       <input
                         type="text"
                         className="form-input"
-                        placeholder="Nota o lista en espera de reserva..."
-                        value={item.title || ''}
-                        onChange={e => handleSideItemChange(realIndex, 'title', e.target.value)}
-                        style={{ fontSize: '0.78rem', padding: '5px 8px', flex: 1, color: 'var(--cyan-primary)', fontWeight: 600 }}
+                        placeholder="Detalle de mercadería o camión en espera..."
+                        value={item.notes || ''}
+                        onChange={e => handleSideItemChange(realIndex, 'notes', e.target.value)}
+                        style={{ fontSize: '0.72rem', padding: '4px 8px', width: '100%' }}
                       />
-                      <button
-                        onClick={() => handleRemoveSideItem(realIndex)}
-                        className="btn btn-secondary"
-                        style={{ padding: '4px', border: 'none', color: '#fb7185' }}
-                        title="Eliminar"
-                      >
-                        <Trash2 size={13} />
-                      </button>
                     </div>
                   );
                 })}
