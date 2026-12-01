@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Printer, 
   Share2, 
@@ -15,6 +16,17 @@ export default function PrintSalesNoteModal({
   const [marginSize, setMarginSize] = useState('normal'); // 'normal', 'estrecho', 'compacto'
   const [scale, setScale] = useState(100); // 100, 90, 80
 
+  useEffect(() => {
+    if (isOpen && note) {
+      document.body.classList.add('printing-sale-note');
+      return () => {
+        document.body.classList.remove('printing-sale-note');
+      };
+    }
+    document.body.classList.remove('printing-sale-note');
+    return undefined;
+  }, [isOpen, note]);
+
   if (!isOpen || !note) return null;
 
   const isRestock = note.note_type === 'REPOSICION_TIENDA' || String(note.note_code || '').startsWith('REP-');
@@ -23,16 +35,6 @@ export default function PrintSalesNoteModal({
     note.total_boxes !== undefined && note.total_boxes !== null
       ? Number(note.total_boxes)
       : (note.items || []).reduce((acc, c) => acc + (c.sale_mode === 'CAJA' ? Number(c.boxes_count || 0) : 0), 0);
-
-  const computedTotalUnits =
-    note.total_units !== undefined && note.total_units !== null
-      ? Number(note.total_units)
-      : (note.items || []).reduce((acc, c) => {
-          if (c.sale_mode === 'CAJA') {
-            return acc + (Number(c.boxes_count || 0) * Number(c.units_per_box || 1));
-          }
-          return acc + Number(c.quantity || 0);
-        }, 0);
 
   const handlePrint = () => {
     window.print();
@@ -45,7 +47,7 @@ export default function PrintSalesNoteModal({
     if (isRestock) {
       const restockItemsText = (note.items || []).map((it, idx) => {
         const modeText = it.sale_mode === 'CAJA'
-          ? `${it.boxes_count} cj (${it.units_per_box} u/cj = ${Number(it.boxes_count || 0) * Number(it.units_per_box || 1)} u.)`
+          ? `${it.boxes_count} cj (${it.units_per_box} u/cj)`
           : `${it.quantity} unid`;
         const alistar = it.warehouse_source ? ` [Alistar: ${it.warehouse_source}]` : '';
         return `${idx + 1}. *${it.description}* (${it.sku}): *${modeText}*${alistar}`;
@@ -63,7 +65,7 @@ export default function PrintSalesNoteModal({
 ${restockItemsText}
 
 ---------------------------------------
-*Total Cajas:* ${computedTotalBoxes} cajas (${computedTotalUnits} unidades)
+*Total Cajas:* ${computedTotalBoxes} cajas
 ${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Nota interna de traslado Almacén -> Tienda (Sin cobro)._`;
 
       window.open(`https://wa.me/?text=${encodeURIComponent(restockMsg)}`, '_blank');
@@ -136,8 +138,18 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
     };
   };
 
-  return (
-    <div className="modal-overlay" style={{ zIndex: 1100, overflowY: 'auto', padding: '12px' }}>
+  return createPortal(
+    <div id="siscontrol-print-portal">
+      {/* Dynamic @page sizing according to user selection */}
+      <style>{`
+        @media print {
+          @page {
+            size: ${paperSize === 'media-carta' ? '215.9mm 139.7mm' : 'letter portrait'};
+            margin: ${marginSize === 'compacto' ? '4mm' : marginSize === 'estrecho' ? '6mm' : '10mm'};
+          }
+        }
+      `}</style>
+      <div className="modal-overlay" style={{ zIndex: 1100, overflowY: 'auto', padding: '12px' }}>
       <div 
         className="modal-content" 
         style={{ 
@@ -261,7 +273,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
         </div>
 
         {/* Printable Sheet Viewport */}
-        <div style={{ 
+        <div className="print-scroll-viewport" style={{ 
           padding: '16px', 
           background: '#64748b',
           backgroundImage: 'radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)',
@@ -486,30 +498,27 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
             }}>
               <thead>
                 <tr style={{ background: '#0f172a', color: '#ffffff', textAlign: 'center' }}>
-                  <th style={{ padding: '8px 5px', width: '9%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>CANT. CAJAS</th>
-                  <th style={{ padding: '8px 5px', width: '9%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '8px 5px', width: '10%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>CANT. CAJAS</th>
+                  <th style={{ padding: '8px 5px', width: '10%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>
                     {isRestock ? 'U / CAJA' : 'CANT. UNI.'}
                   </th>
-                  <th style={{ padding: '8px 5px', width: isRestock ? '10%' : '7%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>
-                    {isRestock ? 'TOTAL UNI.' : 'UN/ MED'}
-                  </th>
+                  {!isRestock && (
+                    <th style={{ padding: '8px 5px', width: '7%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>UN/ MED</th>
+                  )}
                   <th style={{ padding: '8px 10px', textAlign: 'left', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>DETALLE DEL PRODUCTO</th>
-                  <th style={{ padding: '8px 8px', width: isRestock ? '16%' : '13%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>CÓDIGO</th>
+                  <th style={{ padding: '8px 8px', width: isRestock ? '17%' : '13%', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>CÓDIGO</th>
                   {!isRestock && (
                     <>
                       <th style={{ padding: '8px 6px', width: '10%', textAlign: 'right', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>PRECIO (Bs)</th>
                       <th style={{ padding: '8px 6px', width: '12%', textAlign: 'right', borderRight: '1px solid #334155', fontSize: '0.70rem', letterSpacing: '0.04em' }}>SUBTOTAL (Bs)</th>
                     </>
                   )}
-                  <th style={{ padding: '8px 6px', width: isRestock ? '13%' : '11%', fontSize: '0.70rem', letterSpacing: '0.04em' }}>ALISTAR EN</th>
+                  <th style={{ padding: '8px 6px', width: isRestock ? '14%' : '11%', fontSize: '0.70rem', letterSpacing: '0.04em' }}>ALISTAR EN</th>
                 </tr>
               </thead>
               <tbody>
                 {(note.items || []).map((it, idx) => {
                   const isBox = it.sale_mode === 'CAJA';
-                  const rowUnits = isBox
-                    ? (Number(it.boxes_count || 0) * Number(it.units_per_box || 1))
-                    : Number(it.quantity || 0);
                   const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
 
                   return (
@@ -520,9 +529,11 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                       <td style={{ padding: '7px 5px', textAlign: 'center', fontWeight: 700, color: '#334155', borderRight: '1px solid #e2e8f0' }}>
                         {isBox ? it.units_per_box : it.quantity}
                       </td>
-                      <td style={{ padding: '7px 5px', textAlign: 'center', fontWeight: isRestock ? 800 : 600, fontSize: isRestock ? '0.80rem' : '0.72rem', color: isRestock ? '#0f172a' : '#64748b', borderRight: '1px solid #e2e8f0' }}>
-                        {isRestock ? `${rowUnits} u.` : (it.unit_med || 'UNI')}
-                      </td>
+                      {!isRestock && (
+                        <td style={{ padding: '7px 5px', textAlign: 'center', fontWeight: 600, fontSize: '0.72rem', color: '#64748b', borderRight: '1px solid #e2e8f0' }}>
+                          {it.unit_med || 'UNI'}
+                        </td>
+                      )}
                       <td style={{ padding: '7px 10px', fontWeight: 700, color: '#0f172a', borderRight: '1px solid #e2e8f0', lineHeight: 1.3 }}>
                         {it.description}
                       </td>
@@ -556,19 +567,13 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               </tbody>
               <tfoot>
                 {isRestock ? (
-                  /* Totales limpios para Reposición (SIN montos en Bs) */
+                  /* Totales limpios para Reposición (SOLO CAJAS, sin total de unidades ni Bs) */
                   <tr style={{ background: '#f1f5f9', borderTop: '2px solid #0f172a', fontWeight: 800 }}>
                     <td style={{ padding: '8px 5px', textAlign: 'center', fontSize: '0.95rem', fontWeight: 900, color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>
                       {computedTotalBoxes}
                     </td>
-                    <td style={{ padding: '8px 5px', textAlign: 'center', fontSize: '0.72rem', color: '#64748b', borderRight: '1px solid #cbd5e1' }}>
-                      CAJAS
-                    </td>
-                    <td style={{ padding: '8px 5px', textAlign: 'center', fontSize: '0.88rem', fontWeight: 900, color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>
-                      {computedTotalUnits} u.
-                    </td>
-                    <td colSpan="3" style={{ padding: '8px 12px', textAlign: 'right', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#334155', fontSize: '0.76rem' }}>
-                      TOTAL MERCADERÍA SOLICITADA: <strong>{computedTotalBoxes} CAJAS</strong> ({computedTotalUnits} UNIDADES)
+                    <td colSpan="4" style={{ padding: '8px 12px', textAlign: 'right', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#334155', fontSize: '0.78rem' }}>
+                      TOTAL CAJAS SOLICITADAS: <strong>{computedTotalBoxes} CAJAS</strong>
                     </td>
                   </tr>
                 ) : (
@@ -763,5 +768,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
         </div>
       </div>
     </div>
+    </div>,
+    document.body
   );
 }
