@@ -26,7 +26,8 @@ import {
   Pencil,
   Phone,
   Store,
-  Search
+  Search,
+  Lock
 } from 'lucide-react';
 import DeliveryConfirmModal from './DeliveryConfirmModal';
 
@@ -429,6 +430,86 @@ export default function DailyOrdersSection({
   const [isSaving, setIsSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [autoSavedRowId, setAutoSavedRowId] = useState(null);
+  const rowAutoSaveTimersRef = useRef({});
+  const rowAutoSavePayloadsRef = useRef({});
+
+  // Candado estricto: determina si una fila vinculada a nota ya fue entregada y NO puede cambiar de estado
+  const isRowDeliveredLocked = useCallback((row) => Boolean(
+    row &&
+    row.sales_note_id &&
+    (
+      row.status === 'ENTREGADO' ||
+      row.note_delivery_status === 'ENTREGADO' ||
+      Number(row.note_stock_deducted) === 1 ||
+      row.note_status === 'RECIBIDO'
+    )
+  ), []);
+
+  // Limpiar timers de autoguardado al desmontar o cambiar de día
+  useEffect(() => {
+    const timersMap = rowAutoSaveTimersRef.current;
+    return () => {
+      Object.values(timersMap).forEach(t => clearTimeout(t));
+    };
+  }, [activeDay?.dateIso]);
+
+  // Enviar actualización directa al servidor para una fila existente
+  const sendRowAutoSave = useCallback(async (rowId, patchPayload) => {
+    if (!rowId || !patchPayload || Object.keys(patchPayload).length === 0) return;
+    try {
+      const res = await fetch(`/api/daily-orders/${rowId}/fields`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patchPayload)
+      }).then(r => r.json());
+      if (res?.success) {
+        setAutoSavedRowId(rowId);
+        setTimeout(() => {
+          setAutoSavedRowId(prev => (prev === rowId ? null : prev));
+        }, 1800);
+      }
+    } catch (err) {
+      console.error('Error en autoguardado de fila:', err);
+    }
+  }, []);
+
+  const scheduleRowAutoSave = useCallback((rowId, patch, immediate = false) => {
+    if (!rowId) return;
+    rowAutoSavePayloadsRef.current[rowId] = {
+      ...(rowAutoSavePayloadsRef.current[rowId] || {}),
+      ...patch
+    };
+    if (rowAutoSaveTimersRef.current[rowId]) {
+      clearTimeout(rowAutoSaveTimersRef.current[rowId]);
+      delete rowAutoSaveTimersRef.current[rowId];
+    }
+    if (immediate) {
+      const payloadToSend = rowAutoSavePayloadsRef.current[rowId];
+      delete rowAutoSavePayloadsRef.current[rowId];
+      sendRowAutoSave(rowId, payloadToSend);
+    } else {
+      rowAutoSaveTimersRef.current[rowId] = setTimeout(() => {
+        const payloadToSend = rowAutoSavePayloadsRef.current[rowId];
+        delete rowAutoSavePayloadsRef.current[rowId];
+        delete rowAutoSaveTimersRef.current[rowId];
+        sendRowAutoSave(rowId, payloadToSend);
+      }, 550);
+    }
+  }, [sendRowAutoSave]);
+
+  const flushRowAutoSave = useCallback((row) => {
+    if (!row?.id) return;
+    if (rowAutoSaveTimersRef.current[row.id]) {
+      clearTimeout(rowAutoSaveTimersRef.current[row.id]);
+      delete rowAutoSaveTimersRef.current[row.id];
+    }
+    const pending = rowAutoSavePayloadsRef.current[row.id];
+    if (pending && Object.keys(pending).length > 0) {
+      delete rowAutoSavePayloadsRef.current[row.id];
+      sendRowAutoSave(row.id, pending);
+    }
+  }, [sendRowAutoSave]);
 
   // Fetch orders for active day
   const fetchDailyOrders = useCallback(async () => {
@@ -494,10 +575,46 @@ export default function DailyOrdersSection({
     }
   };
 
-  // Handle cell edit for a row (Horario Mañana y Tarde son mutuamente excluyentes)
+  // Handle cell edit for a row (Horario Mañana y Tarde son mutuamente excluyentes + Autoguardado directo + Candado ENTREGADO)
   const handleRowChange = (index, field, value) => {
+    const currentRow = rows[index];
+    if (!currentRow) return;
+
+    // Candado anti-doble-descuento: jamás permitir modificar el estado si la nota ya fue ENTREGADA
+    if (field === 'status' && isRowDeliveredLocked(currentRow)) {
+      return;
+    }
+
+    // Si intentan elegir ENTREGADO en una nota vinculada aún no entregada, abrir el flujo formal de entrega
+    if (field === 'status' && value === 'ENTREGADO' && currentRow.sales_note_id) {
+      const isRestock = currentRow.note_type === 'REPOSICION_TIENDA' || String(currentRow.sales_note_code || '').startsWith('REP-');
+      if (isRestock) {
+        handleConfirmRestock(currentRow);
+      } else {
+        setDeliveryModalRow(currentRow);
+      }
+      return;
+    }
+
+    let autoSavePatch = null;
+    let saveImmediately = false;
+
+    if (field === 'morning_shift') {
+      autoSavePatch = { morning_shift: 1, afternoon_shift: 0 };
+      saveImmediately = true;
+    } else if (field === 'afternoon_shift') {
+      autoSavePatch = { morning_shift: 0, afternoon_shift: 1 };
+      saveImmediately = true;
+    } else if (field === 'status') {
+      autoSavePatch = { status: value };
+      saveImmediately = true;
+    } else if (field === 'observations' || field === 'pending_tasks' || field === 'activity_or_customer') {
+      autoSavePatch = { [field]: value };
+    }
+
     setRows(prev => {
       const copy = [...prev];
+      if (!copy[index]) return prev;
       if (field === 'morning_shift') {
         copy[index] = {
           ...copy[index],
@@ -515,6 +632,10 @@ export default function DailyOrdersSection({
       }
       return copy;
     });
+
+    if (currentRow.id && autoSavePatch) {
+      scheduleRowAutoSave(currentRow.id, autoSavePatch, saveImmediately);
+    }
   };
 
   // Add new row
@@ -1144,7 +1265,8 @@ export default function DailyOrdersSection({
               </tr>
             ) : (
               visibleRowsWithIndex.map(({ row, realIndex: index, meta }, displayIdx) => {
-                const isRowDelivered = row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
+                const isLockedDelivered = isRowDeliveredLocked(row);
+                const isRowDelivered = isLockedDelivered || row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
                 return (
                   <tr key={index} className={isRowDelivered ? 'daily-row-delivered' : ''}>
                     {/* N° */}
@@ -1321,106 +1443,159 @@ export default function DailyOrdersSection({
                     {/* Estado */}
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px' }}>
-                        <select
-                          className={`form-select ${row.status === 'ENTREGADO' ? 'daily-status-select--delivered' : ''}`}
-                          value={row.status || 'EN PREPARACIÓN'}
-                          onChange={e => handleRowChange(index, 'status', e.target.value)}
-                          style={{
-                            padding: '5px 26px 5px 9px',
-                            minWidth: '138px',
-                            fontSize: '0.73rem',
-                            fontWeight: 800,
-                            borderRadius: '8px',
-                            background: 
-                              row.status === 'ENTREGADO' ? undefined :
-                              row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.16)' :
-                              row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.14)' :
-                              row.status === 'PENDIENTE' ? '#fef3c7' : undefined,
-                            color:
-                              row.status === 'ENTREGADO' ? undefined :
-                              row.status === 'EN CAMINO' ? 'var(--cyan-primary)' :
-                              row.status === 'EN PREPARACIÓN' ? 'var(--indigo-brand)' :
-                              row.status === 'PENDIENTE' ? '#92400e' : 'var(--text-main)',
-                            borderColor:
-                              row.status === 'ENTREGADO' ? undefined :
-                              row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.5)' :
-                              row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.5)' :
-                              row.status === 'PENDIENTE' ? '#d97706' : 'var(--border-glass)'
-                          }}
-                        >
-                          <option value="EN PREPARACIÓN">EN PREPARACIÓN</option>
-                          <option value="EN CAMINO">EN CAMINO</option>
-                          <option value="IMPRESO">IMPRESO</option>
-                          <option value="ENTREGADO">ENTREGADO</option>
-                          <option value="PENDIENTE">PENDIENTE</option>
-                          <option value="CANCELADO">CANCELADO</option>
-                        </select>
+                        {isLockedDelivered ? (
+                          <>
+                            <div
+                              className="daily-status-select--delivered"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '6px',
+                                padding: '6px 12px',
+                                minWidth: '138px',
+                                borderRadius: '9px',
+                                borderWidth: '1.5px',
+                                borderStyle: 'solid',
+                                fontSize: '0.73rem',
+                                fontWeight: 900,
+                                letterSpacing: '0.03em',
+                                userSelect: 'none'
+                              }}
+                              title="Estado bloqueado: pedido entregado e inventario procesado (evita doble descuento)"
+                            >
+                              <CheckCircle2 size={14} />
+                              <span>{row.note_type === 'REPOSICION_TIENDA' ? 'EN TIENDA' : 'ENTREGADO'}</span>
+                              <Lock size={12} style={{ opacity: 0.75 }} />
+                            </div>
+                            <span className="daily-delivered-badge" style={{ fontSize: '0.64rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                              {row.note_type === 'REPOSICION_TIENDA' ? 'Recibido • Bloqueado' : 'Stock verificado'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <select
+                              className={`form-select ${row.status === 'ENTREGADO' ? 'daily-status-select--delivered' : ''}`}
+                              value={row.status || 'EN PREPARACIÓN'}
+                              onChange={e => handleRowChange(index, 'status', e.target.value)}
+                              style={{
+                                padding: '5px 26px 5px 9px',
+                                minWidth: '138px',
+                                fontSize: '0.73rem',
+                                fontWeight: 800,
+                                borderRadius: '8px',
+                                background: 
+                                  row.status === 'ENTREGADO' ? undefined :
+                                  row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.16)' :
+                                  row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.14)' :
+                                  row.status === 'PENDIENTE' ? '#fef3c7' : undefined,
+                                color:
+                                  row.status === 'ENTREGADO' ? undefined :
+                                  row.status === 'EN CAMINO' ? 'var(--cyan-primary)' :
+                                  row.status === 'EN PREPARACIÓN' ? 'var(--indigo-brand)' :
+                                  row.status === 'PENDIENTE' ? '#92400e' : 'var(--text-main)',
+                                borderColor:
+                                  row.status === 'ENTREGADO' ? undefined :
+                                  row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.5)' :
+                                  row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.5)' :
+                                  row.status === 'PENDIENTE' ? '#d97706' : 'var(--border-glass)'
+                              }}
+                            >
+                              <option value="EN PREPARACIÓN">EN PREPARACIÓN</option>
+                              <option value="EN CAMINO">EN CAMINO</option>
+                              <option value="IMPRESO">IMPRESO</option>
+                              {!row.sales_note_id && <option value="ENTREGADO">ENTREGADO</option>}
+                              <option value="PENDIENTE">PENDIENTE</option>
+                              {!row.sales_note_id && <option value="CANCELADO">CANCELADO</option>}
+                            </select>
 
-                        {/* Botón rápido: Reposición a Tienda (sin cobro) vs Entrega de Venta (con cobro) */}
-                        {row.sales_note_id && row.status !== 'ENTREGADO' && (
-                          row.note_type === 'REPOSICION_TIENDA' || String(row.sales_note_code || '').startsWith('REP-') ? (
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmRestock(row)}
-                              style={{
-                                padding: '3px 8px',
-                                fontSize: '0.68rem',
-                                fontWeight: 800,
-                                borderRadius: '6px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                background: '#4f46e5',
-                                color: '#ffffff',
-                                border: 'none',
-                                cursor: 'pointer'
-                              }}
-                              title="Confirmar recién cuando la mercadería llegue físicamente a la Tienda"
-                            >
-                              <PackageCheck size={12} />
-                              <span>Confirmar Tienda</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setDeliveryModalRow(row)}
-                              className="btn btn-emerald"
-                              style={{
-                                padding: '3px 8px',
-                                fontSize: '0.68rem',
-                                fontWeight: 800,
-                                borderRadius: '6px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                boxShadow: '0 0 10px rgba(16, 185, 129, 0.35)',
-                                cursor: 'pointer'
-                              }}
-                              title="Confirmar entrega de mercadería y liquidar cobro / deuda"
-                            >
-                              <Truck size={12} />
-                              <span>Entregar</span>
-                            </button>
-                          )
-                        )}
-                        {row.status === 'ENTREGADO' && (
-                          <span className="daily-delivered-badge" style={{ fontSize: '0.68rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <CheckCircle2 size={12} /> {row.note_type === 'REPOSICION_TIENDA' ? 'En Tienda' : 'Entregado'}
-                          </span>
+                            {/* Botón rápido: Reposición a Tienda (sin cobro) vs Entrega de Venta (con cobro) */}
+                            {row.sales_note_id && (
+                              row.note_type === 'REPOSICION_TIENDA' || String(row.sales_note_code || '').startsWith('REP-') ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleConfirmRestock(row)}
+                                  style={{
+                                    padding: '3px 8px',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    borderRadius: '6px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    background: '#4f46e5',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    cursor: 'pointer'
+                                  }}
+                                  title="Confirmar recién cuando la mercadería llegue físicamente a la Tienda"
+                                >
+                                  <PackageCheck size={12} />
+                                  <span>Confirmar Tienda</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeliveryModalRow(row)}
+                                  className="btn btn-emerald"
+                                  style={{
+                                    padding: '3px 8px',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    borderRadius: '6px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    boxShadow: '0 0 10px rgba(16, 185, 129, 0.35)',
+                                    cursor: 'pointer'
+                                  }}
+                                  title="Confirmar entrega de mercadería y liquidar cobro / deuda"
+                                >
+                                  <Truck size={12} />
+                                  <span>Entregar</span>
+                                </button>
+                              )
+                            )}
+                            {!row.sales_note_id && row.status === 'ENTREGADO' && (
+                              <span className="daily-delivered-badge" style={{ fontSize: '0.68rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                                <CheckCircle2 size={12} /> Entregado
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     </td>
 
-                    {/* Observaciones */}
+                    {/* Observaciones (Sincronizadas con Observaciones de la Nota + Autoguardado directo) */}
                     <td>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={row.observations || ''}
-                        placeholder="Observación de entrega..."
-                        onChange={e => handleRowChange(index, 'observations', e.target.value)}
-                        style={{ padding: '6px 10px', fontSize: '0.8rem' }}
-                      />
+                      <div style={{ position: 'relative' }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={row.observations || ''}
+                          placeholder="Escribir observación..."
+                          onChange={e => handleRowChange(index, 'observations', e.target.value)}
+                          onBlur={() => flushRowAutoSave(row)}
+                          style={{ padding: '6px 10px', fontSize: '0.8rem', width: '100%' }}
+                        />
+                        {row.id && autoSavedRowId === row.id && (
+                          <span style={{
+                            position: 'absolute',
+                            right: '8px',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            fontSize: '0.64rem',
+                            fontWeight: 800,
+                            color: '#15803d',
+                            background: '#dcfce7',
+                            padding: '1px 6px',
+                            borderRadius: '5px',
+                            pointerEvents: 'none'
+                          }}>
+                            Guardado
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* ESTADO DE CUENTA / TAREAS */}
@@ -1481,6 +1656,7 @@ export default function DailyOrdersSection({
                               value={row.pending_tasks || ''}
                               placeholder={acc ? "Tarea operativa adicional..." : "Tarea logística pendiente..."}
                               onChange={e => handleRowChange(index, 'pending_tasks', e.target.value)}
+                              onBlur={() => flushRowAutoSave(row)}
                               style={{
                                 padding: '5px 9px',
                                 fontSize: '0.76rem',
@@ -1559,7 +1735,8 @@ export default function DailyOrdersSection({
           visibleRowsWithIndex.map(({ row, realIndex: index, meta }, displayIdx) => {
             const isRestockRow = meta.isRestock;
             const acc = isRestockRow ? null : getAccountStatus(row);
-            const isDelivered = row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
+            const isLockedDelivered = isRowDeliveredLocked(row);
+            const isDelivered = isLockedDelivered || row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
             const cleanCustomer = (row.activity_or_customer || '').replace(/\s*\([A-Za-z0-9_-]+\)\s*$/, '') || 'Cliente';
             const hasBalance = !isRestockRow && Number(row.note_balance ?? 0) > 0 && row.note_status !== 'ANULADO';
 
@@ -1761,22 +1938,24 @@ export default function DailyOrdersSection({
 
                 {/* Delivery Action & Status */}
                 <div className="space-y-2">
-                  {/* Dropdown status */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold shrink-0">Estado:</span>
-                    <select
-                      className="form-select py-1.5 px-2 text-xs font-extrabold rounded-lg flex-1 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-                      value={row.status || 'EN PREPARACIÓN'}
-                      onChange={e => handleRowChange(index, 'status', e.target.value)}
-                    >
-                      <option value="EN PREPARACIÓN">EN PREPARACIÓN</option>
-                      <option value="EN CAMINO">EN CAMINO</option>
-                      <option value="IMPRESO">IMPRESO</option>
-                      <option value="ENTREGADO">ENTREGADO</option>
-                      <option value="PENDIENTE">PENDIENTE</option>
-                      <option value="CANCELADO">CANCELADO</option>
-                    </select>
-                  </div>
+                  {/* Dropdown status SOLO si no está bloqueado como entregado */}
+                  {!isLockedDelivered && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold shrink-0">Estado:</span>
+                      <select
+                        className="form-select py-1.5 px-2 text-xs font-extrabold rounded-lg flex-1 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                        value={row.status || 'EN PREPARACIÓN'}
+                        onChange={e => handleRowChange(index, 'status', e.target.value)}
+                      >
+                        <option value="EN PREPARACIÓN">EN PREPARACIÓN</option>
+                        <option value="EN CAMINO">EN CAMINO</option>
+                        <option value="IMPRESO">IMPRESO</option>
+                        {!row.sales_note_id && <option value="ENTREGADO">ENTREGADO</option>}
+                        <option value="PENDIENTE">PENDIENTE</option>
+                        {!row.sales_note_id && <option value="CANCELADO">CANCELADO</option>}
+                      </select>
+                    </div>
+                  )}
 
                   {/* Big Touch Delivery / Restock Arrival Button */}
                   {row.sales_note_id && !isDelivered && (
@@ -1807,27 +1986,37 @@ export default function DailyOrdersSection({
                       <span>
                         {isRestockRow
                           ? `Recibido en Tienda${row.restock_confirmed_by ? ` • Confirmó: ${row.restock_confirmed_by}` : ''}`
-                          : '¡Entrega Confirmada! (Stock descontado)'}
+                          : '¡Entregado! (Estado bloqueado • Stock descontado)'}
                       </span>
+                      {isLockedDelivered && <Lock size={13} className="opacity-75 shrink-0" />}
                     </div>
                   )}
                 </div>
 
-                {/* Observations (Address, delivery details) */}
+                {/* Observations (Sincronizado con Observaciones de la nota + Autoguardado) */}
                 <div className={`space-y-1.5 pt-1 border-t ${isDelivered ? 'border-emerald-300/70 dark:border-emerald-700/50' : 'border-slate-100 dark:border-slate-800/80'}`}>
-                  <input
-                    type="text"
-                    className={`form-input text-xs py-1.5 px-2.5 rounded-lg ${isDelivered ? 'bg-white/90 dark:bg-slate-900/70 border-emerald-300 dark:border-emerald-700/60' : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/60'} text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full`}
-                    placeholder="Observación de entrega (Ej. Mercado La Pampa)..."
-                    value={row.observations || ''}
-                    onChange={e => handleRowChange(index, 'observations', e.target.value)}
-                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      className={`form-input text-xs py-1.5 px-2.5 rounded-lg ${isDelivered ? 'bg-white/90 dark:bg-slate-900/70 border-emerald-300 dark:border-emerald-700/60' : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/60'} text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full`}
+                      placeholder="Escribir observación..."
+                      value={row.observations || ''}
+                      onChange={e => handleRowChange(index, 'observations', e.target.value)}
+                      onBlur={() => flushRowAutoSave(row)}
+                    />
+                    {row.id && autoSavedRowId === row.id && (
+                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-extrabold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded pointer-events-none">
+                        Guardado
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
                     className={`form-input text-xs py-1 px-2.5 rounded-lg ${isDelivered ? 'bg-white/90 dark:bg-slate-900/70 border-emerald-300/80 dark:border-emerald-700/50' : 'bg-slate-50 dark:bg-slate-800/20 border-slate-200 dark:border-slate-700/30'} text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full`}
                     placeholder="Tarea operativa o pendiente..."
                     value={row.pending_tasks || ''}
                     onChange={e => handleRowChange(index, 'pending_tasks', e.target.value)}
+                    onBlur={() => flushRowAutoSave(row)}
                   />
                 </div>
               </div>

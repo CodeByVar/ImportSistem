@@ -3416,8 +3416,8 @@ app.post('/api/sales-notes', (req, res) => {
       req.body.shift === 'TARDE' ? 0 : 1,
       req.body.shift === 'TARDE' ? 1 : 0,
       isImmediateDelivery ? 'ENTREGADO' : 'EN PREPARACIÓN',
-      isRestock ? (delivery_destination || 'TIENDA CENTRAL') : (delivery_destination || customer_address || ''),
-      notes || '',
+      (notes || '').trim(),
+      '',
       ''
     );
 
@@ -3889,18 +3889,18 @@ app.put('/api/sales-notes/:id', (req, res) => {
       noteId
     );
 
-    // 4. Actualizar nombre y destino en daily_dispatch_orders
+    // 4. Actualizar nombre y observaciones en daily_dispatch_orders (siempre desde las Observaciones de la nota)
     db.prepare(`
       UPDATE daily_dispatch_orders 
       SET activity_or_customer = ?, observations = ?, updated_at = CURRENT_TIMESTAMP
       WHERE sales_note_id = ?
     `).run(
       customer_name.trim().toUpperCase(),
-      delivery_destination || '',
+      (notes || '').trim(),
       noteId
     );
 
-    if (status === 'PAGADO') {
+    if (existingNote.delivery_status === 'ENTREGADO' || existingNote.status === 'RECIBIDO') {
       db.prepare("UPDATE daily_dispatch_orders SET status = 'ENTREGADO', updated_at = CURRENT_TIMESTAMP WHERE sales_note_id = ? AND status != 'ENTREGADO'").run(noteId);
     }
 
@@ -3996,6 +3996,9 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
     const note = db.prepare('SELECT * FROM sales_notes WHERE id = ?').get(noteId);
     if (!note) throw new Error('Nota de venta no encontrada.');
     if (note.status === 'ANULADO') throw new Error('No se puede entregar una nota anulada.');
+    if (note.delivery_status === 'ENTREGADO' || note.stock_deducted === 1) {
+      throw new Error('Esta nota ya fue marcada como ENTREGADA anteriormente. El estado está bloqueado para evitar doble descuento de inventario.');
+    }
 
     const collector = registered_by || 'ENTREGA';
     const paymentDateStr = req.body.payment_date || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -4107,8 +4110,11 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
       WHERE sales_note_id = ?
     `).run(noteId);
 
-    // DESCONTAR RECIÉN EL STOCK FÍSICO DE ALMACÉN AL CONFIRMAR LA ENTREGA (Solo para ítems con origen ALMACÉN)
-    if (!note.stock_deducted || note.stock_deducted === 0) {
+    // DESCONTAR RECIÉN EL STOCK FÍSICO DE ALMACÉN AL CONFIRMAR LA ENTREGA (Solo para ítems con origen ALMACÉN y doble candado anti-duplicado)
+    const existingOutMovements = db.prepare(
+      "SELECT COUNT(*) as c FROM inventory_movements WHERE reference = ? AND type = 'SALIDA'"
+    ).get(note.note_code)?.c || 0;
+    if ((!note.stock_deducted || note.stock_deducted === 0) && existingOutMovements === 0) {
       const noteItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(noteId);
       const deductStockStmt = db.prepare('UPDATE products SET current_stock = MAX(0, current_stock - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?');
       const insertMovementStmt = db.prepare(`
@@ -4195,6 +4201,9 @@ app.post('/api/sales-notes/:id/confirm-restock', (req, res) => {
     }
     if (note.status === 'ANULADO') {
       return res.status(400).json({ success: false, error: 'Este pedido fue anulado.' });
+    }
+    if (note.status === 'RECIBIDO' || note.delivery_status === 'ENTREGADO') {
+      return res.status(409).json({ success: false, error: 'Esta reposición ya fue confirmada como recibida en Tienda.' });
     }
 
     const confirmedBy = (req.body?.confirmed_by || req.user?.name || req.user?.username || 'TIENDA').trim().toUpperCase();
@@ -4404,6 +4413,8 @@ app.get('/api/daily-orders', (req, res) => {
         sn.note_type AS note_type,
         sn.delivery_type AS note_delivery_type,
         sn.delivery_status AS note_delivery_status,
+        sn.stock_deducted AS note_stock_deducted,
+        sn.notes AS note_notes,
         sn.total_boxes AS note_total_boxes,
         sn.total_units AS note_total_units,
         sn.restock_confirmed_by AS restock_confirmed_by,
@@ -4572,6 +4583,19 @@ app.post('/api/daily-orders/save', (req, res) => {
       `);
 
       orders.forEach((o, index) => {
+        const linkedNote = o.sales_note_id
+          ? db.prepare('SELECT * FROM sales_notes WHERE id = ?').get(o.sales_note_id)
+          : null;
+        const isAlreadyDelivered = Boolean(
+          linkedNote && (
+            linkedNote.delivery_status === 'ENTREGADO' ||
+            linkedNote.stock_deducted === 1 ||
+            linkedNote.status === 'RECIBIDO'
+          )
+        );
+        // Candado estricto: si una nota vinculada ya fue ENTREGADA, jamás puede volver a otro estado ni descontar doble
+        const safeStatus = isAlreadyDelivered ? 'ENTREGADO' : (o.status || 'IMPRESO');
+
         insertOrder.run(
           date,
           dayName || 'LUNES',
@@ -4582,20 +4606,27 @@ app.post('/api/daily-orders/save', (req, res) => {
           o.sales_note_code || null,
           o.morning_shift ? 1 : 0,
           o.afternoon_shift ? 1 : 0,
-          o.status || 'IMPRESO',
+          safeStatus,
           o.observations || '',
           o.extra_observations || '',
           o.pending_tasks || ''
         );
 
-        // Si se marca como ENTREGADO, descontar stock físico si aún no se había descontado
-        if (o.sales_note_id) {
-          const note = db.prepare('SELECT * FROM sales_notes WHERE id = ?').get(o.sales_note_id);
-          if (note && note.status !== 'ANULADO') {
-            if (o.status === 'ENTREGADO' && (!note.stock_deducted || note.stock_deducted === 0)) {
-              // Descontar inventario físico recién ahora
+        // Sincronizar observaciones hacia la nota vinculada y aplicar entrega segura (sin reversión ni doble descuento)
+        if (linkedNote && linkedNote.status !== 'ANULADO') {
+          if (o.observations !== undefined && String(o.observations || '') !== String(linkedNote.notes || '')) {
+            db.prepare('UPDATE sales_notes SET notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+              .run(String(o.observations || '').trim(), o.sales_note_id);
+          }
+
+          if (safeStatus === 'ENTREGADO' && !isAlreadyDelivered && linkedNote.note_type !== 'REPOSICION_TIENDA') {
+            const existingOut = db.prepare(
+              "SELECT COUNT(*) as c FROM inventory_movements WHERE reference = ? AND type = 'SALIDA'"
+            ).get(linkedNote.note_code)?.c || 0;
+
+            if (existingOut === 0) {
               const noteItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(o.sales_note_id);
-              const deductStmt = db.prepare('UPDATE products SET current_stock = current_stock - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+              const deductStmt = db.prepare('UPDATE products SET current_stock = MAX(0, current_stock - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?');
               const movStmt = db.prepare(`
                 INSERT INTO inventory_movements (
                   product_id, type, quantity, unit_price, total_amount, gross_profit,
@@ -4604,32 +4635,21 @@ app.post('/api/daily-orders/save', (req, res) => {
               `);
 
               for (const it of noteItems) {
-                if (it.product_id && shouldItemDeductWarehouseStock(it, note)) {
+                if (it.product_id && shouldItemDeductWarehouseStock(it, linkedNote)) {
                   deductStmt.run(it.quantity, it.product_id);
                   const prod = db.prepare('SELECT landed_cost FROM products WHERE id = ?').get(it.product_id);
                   const cost = prod ? prod.landed_cost : 0;
                   const profit = it.subtotal - (it.quantity * cost);
                   movStmt.run(
                     it.product_id, it.quantity, it.unit_price, it.subtotal, profit,
-                    note.note_code, note.customer_name, 'Entrega Confirmada', date,
-                    `Entrega Confirmada en Orden del Día - Nota ${note.note_code}`
+                    linkedNote.note_code, linkedNote.customer_name, 'Entrega Confirmada', date,
+                    `Entrega Confirmada en Orden del Día - Nota ${linkedNote.note_code}`
                   );
                 }
               }
-
-              db.prepare(`UPDATE sales_notes SET delivery_status = 'ENTREGADO', stock_deducted = 1, delivered_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(o.sales_note_id);
-            } else if (o.status !== 'ENTREGADO' && note.stock_deducted === 1) {
-              // Si se revirtió el estado de ENTREGADO a otro estado, reponer stock de Almacén
-              const noteItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(o.sales_note_id);
-              const restoreStmt = db.prepare('UPDATE products SET current_stock = current_stock + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-              for (const it of noteItems) {
-                if (it.product_id && shouldItemDeductWarehouseStock(it, note)) {
-                  restoreStmt.run(it.quantity, it.product_id);
-                }
-              }
-              db.prepare('DELETE FROM inventory_movements WHERE reference = ?').run(note.note_code);
-              db.prepare(`UPDATE sales_notes SET delivery_status = ?, stock_deducted = 0, delivered_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(o.status || 'PENDIENTE', o.sales_note_id);
             }
+
+            db.prepare(`UPDATE sales_notes SET delivery_status = 'ENTREGADO', stock_deducted = 1, delivered_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(o.sales_note_id);
           }
         }
       });
@@ -4661,6 +4681,105 @@ app.post('/api/daily-orders/save', (req, res) => {
 
     saveTx();
     res.json({ success: true, message: `Orden del Día guardada correctamente para ${date}` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Guardado automático directo por fila en Orden del Día (observaciones, tareas, turno y estado no bloqueado)
+app.patch('/api/daily-orders/:id/fields', (req, res) => {
+  try {
+    const rowId = req.params.id;
+    const existing = db.prepare('SELECT * FROM daily_dispatch_orders WHERE id = ?').get(rowId);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Fila no encontrada en Orden del Día.' });
+    }
+
+    const {
+      observations,
+      pending_tasks,
+      morning_shift,
+      afternoon_shift,
+      activity_or_customer,
+      status
+    } = req.body || {};
+
+    const linkedNote = existing.sales_note_id
+      ? db.prepare('SELECT id, status, delivery_status, stock_deducted, note_type FROM sales_notes WHERE id = ?').get(existing.sales_note_id)
+      : null;
+
+    const isLockedDelivered = Boolean(
+      linkedNote && (
+        linkedNote.delivery_status === 'ENTREGADO' ||
+        linkedNote.stock_deducted === 1 ||
+        linkedNote.status === 'RECIBIDO'
+      )
+    ) || (Boolean(existing.sales_note_id) && existing.status === 'ENTREGADO');
+
+    // Si ya está entregado con nota vinculada, jamás permitir cambiar el estado
+    let nextStatus = existing.status;
+    if (status !== undefined) {
+      if (isLockedDelivered) {
+        nextStatus = 'ENTREGADO';
+      } else if (existing.sales_note_id && status === 'ENTREGADO') {
+        // Las entregas de notas vinculadas deben confirmarse mediante el botón Entregar / Confirmar Tienda
+        nextStatus = existing.status;
+      } else {
+        nextStatus = status;
+      }
+    }
+
+    const nextObservations = observations !== undefined ? String(observations) : existing.observations;
+    const nextPendingTasks = pending_tasks !== undefined ? String(pending_tasks) : existing.pending_tasks;
+    const nextMorning = morning_shift !== undefined ? (morning_shift ? 1 : 0) : existing.morning_shift;
+    const nextAfternoon = afternoon_shift !== undefined ? (afternoon_shift ? 1 : 0) : existing.afternoon_shift;
+    const nextActivity = activity_or_customer !== undefined ? String(activity_or_customer) : existing.activity_or_customer;
+
+    const patchTx = db.transaction(() => {
+      db.prepare(`
+        UPDATE daily_dispatch_orders
+        SET observations = ?,
+            pending_tasks = ?,
+            morning_shift = ?,
+            afternoon_shift = ?,
+            activity_or_customer = ?,
+            status = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(
+        nextObservations,
+        nextPendingTasks,
+        nextMorning,
+        nextAfternoon,
+        nextActivity,
+        nextStatus,
+        rowId
+      );
+
+      // Si se editó observaciones de una fila vinculada a una nota, sincronizar directo en sales_notes.notes
+      if (existing.sales_note_id && observations !== undefined) {
+        db.prepare(`
+          UPDATE sales_notes
+          SET notes = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).run(nextObservations.trim(), existing.sales_note_id);
+      }
+    });
+
+    patchTx();
+
+    res.json({
+      success: true,
+      data: {
+        id: existing.id,
+        observations: nextObservations,
+        pending_tasks: nextPendingTasks,
+        morning_shift: nextMorning,
+        afternoon_shift: nextAfternoon,
+        activity_or_customer: nextActivity,
+        status: nextStatus
+      }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -4709,8 +4828,8 @@ app.post('/api/daily-orders/sync-notes', (req, res) => {
             n.note_code,
             1, // Horario Mañana checked por defecto
             0,
-            n.status === 'PAGADO' ? 'ENTREGADO' : 'IMPRESO',
-            n.delivery_destination || n.customer_address || '',
+            (n.delivery_status === 'ENTREGADO' || n.status === 'RECIBIDO') ? 'ENTREGADO' : 'EN PREPARACIÓN',
+            (n.notes || '').trim(),
             '',
             ''
           );
