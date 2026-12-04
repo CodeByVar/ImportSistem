@@ -2435,7 +2435,7 @@ export default function NewSalesNoteModal({
                   <div className="flex justify-between items-center pt-3">
                     <span className="font-black text-slate-800 dark:text-white text-sm">TOTAL COTIZACIÓN:</span>
                     <span className="font-black font-mono text-xl sm:text-2xl text-teal-700 dark:text-teal-300">
-                      Bs {grandTotal.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      Bs {totalAmount.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
