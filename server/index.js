@@ -2812,9 +2812,9 @@ app.get('/api/customers', (req, res) => {
     let query = `
       SELECT 
         c.*,
-        COUNT(sn.id) AS total_notes,
-        COALESCE(SUM(CASE WHEN sn.status != 'ANULADO' THEN sn.total_amount ELSE 0 END), 0) AS total_purchases,
-        COALESCE(SUM(CASE WHEN sn.status != 'ANULADO' THEN sn.balance_amount ELSE 0 END), 0) AS total_debt
+        COUNT(CASE WHEN sn.status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(sn.note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN sn.id END) AS total_notes,
+        COALESCE(SUM(CASE WHEN sn.status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(sn.note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN sn.total_amount ELSE 0 END), 0) AS total_purchases,
+        COALESCE(SUM(CASE WHEN sn.status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(sn.note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN sn.balance_amount ELSE 0 END), 0) AS total_debt
       FROM customers c
       LEFT JOIN sales_notes sn ON c.id = sn.customer_id
     `;
@@ -2899,10 +2899,10 @@ app.get('/api/customers/:id/statement', (req, res) => {
 
     const summary = db.prepare(`
       SELECT 
-        COUNT(id) AS total_notes_count,
-        COALESCE(SUM(CASE WHEN status != 'ANULADO' THEN total_amount ELSE 0 END), 0) AS total_invoiced,
-        COALESCE(SUM(CASE WHEN status != 'ANULADO' THEN paid_amount ELSE 0 END), 0) AS total_paid,
-        COALESCE(SUM(CASE WHEN status != 'ANULADO' THEN balance_amount ELSE 0 END), 0) AS total_balance_due
+        COUNT(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN id END) AS total_notes_count,
+        COALESCE(SUM(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN total_amount ELSE 0 END), 0) AS total_invoiced,
+        COALESCE(SUM(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN paid_amount ELSE 0 END), 0) AS total_paid,
+        COALESCE(SUM(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN balance_amount ELSE 0 END), 0) AS total_balance_due
       FROM sales_notes
       WHERE customer_id = ?
     `).get(req.params.id);
@@ -2946,6 +2946,9 @@ app.get('/api/sales-notes', (req, res) => {
       params.push(status);
     } else if (req.query.includeTrash !== 'true') {
       query += ` AND COALESCE(sn.status, '') != 'ANULADO' `;
+      if (!noteType || noteType === 'TODAS') {
+        query += ` AND COALESCE(sn.note_type, 'VENTA') != 'COTIZACION' `;
+      }
     }
 
     if (noteType && noteType !== 'TODAS') {
@@ -2970,6 +2973,9 @@ app.get('/api/sales-notes', (req, res) => {
       countParams.push(status);
     } else if (req.query.includeTrash !== 'true') {
       countQuery += " AND COALESCE(status, '') != 'ANULADO'";
+      if (!noteType || noteType === 'TODAS') {
+        countQuery += " AND COALESCE(note_type, 'VENTA') != 'COTIZACION'";
+      }
     }
     if (noteType && noteType !== 'TODAS') {
       countQuery += " AND COALESCE(note_type, 'VENTA') = ?";
@@ -2981,16 +2987,17 @@ app.get('/api/sales-notes', (req, res) => {
     }
     const totalCount = db.prepare(countQuery).get(...countParams).c;
 
-    // Exclude internal REPOSICION_TIENDA notes from financial sales/debt KPIs
+    // Exclude internal REPOSICION_TIENDA and unconfirmed COTIZACION notes from financial sales/debt KPIs
     const kpis = db.prepare(`
       SELECT 
-        COALESCE(SUM(CASE WHEN COALESCE(note_type, 'VENTA') != 'REPOSICION_TIENDA' AND status NOT IN ('ANULADO','PRE-RESERVA') THEN total_amount ELSE 0 END), 0) AS total_sales,
-        COALESCE(SUM(CASE WHEN COALESCE(note_type, 'VENTA') != 'REPOSICION_TIENDA' AND status NOT IN ('ANULADO','PRE-RESERVA') THEN paid_amount ELSE 0 END), 0) AS total_collected,
-        COALESCE(SUM(CASE WHEN COALESCE(note_type, 'VENTA') != 'REPOSICION_TIENDA' AND status NOT IN ('ANULADO','PRE-RESERVA') THEN balance_amount ELSE 0 END), 0) AS total_receivable,
-        COUNT(CASE WHEN COALESCE(note_type, 'VENTA') != 'REPOSICION_TIENDA' AND status = 'PENDIENTE' THEN 1 END) AS pending_notes_count,
+        COALESCE(SUM(CASE WHEN COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION') AND status NOT IN ('ANULADO','PRE-RESERVA','COTIZACION') THEN total_amount ELSE 0 END), 0) AS total_sales,
+        COALESCE(SUM(CASE WHEN COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION') AND status NOT IN ('ANULADO','PRE-RESERVA','COTIZACION') THEN paid_amount ELSE 0 END), 0) AS total_collected,
+        COALESCE(SUM(CASE WHEN COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION') AND status NOT IN ('ANULADO','PRE-RESERVA','COTIZACION') THEN balance_amount ELSE 0 END), 0) AS total_receivable,
+        COUNT(CASE WHEN COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION') AND status = 'PENDIENTE' THEN 1 END) AS pending_notes_count,
         COUNT(CASE WHEN status = 'PRE-RESERVA' THEN 1 END) AS pre_reserva_count,
+        COUNT(CASE WHEN COALESCE(note_type, 'VENTA') = 'COTIZACION' AND status != 'ANULADO' THEN 1 END) AS active_quotes_count,
         COUNT(CASE WHEN COALESCE(note_type, 'VENTA') = 'REPOSICION_TIENDA' AND status NOT IN ('ANULADO', 'RECIBIDO', 'ENTREGADO') THEN 1 END) AS active_restocks_count,
-        COUNT(CASE WHEN COALESCE(note_type, 'VENTA') != 'REPOSICION_TIENDA' AND status NOT IN ('ANULADO') THEN 1 END) AS total_notes
+        COUNT(CASE WHEN COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION') AND status NOT IN ('ANULADO', 'COTIZACION') THEN 1 END) AS total_notes
       FROM sales_notes
     `).get();
 
@@ -3128,7 +3135,8 @@ app.post('/api/sales-notes', (req, res) => {
   } = req.body;
 
   const isRestock = req.body.note_type === 'REPOSICION_TIENDA';
-  const isStoreCounter = !isRestock && isStoreCounterNote(req.body);
+  const isQuote = req.body.note_type === 'COTIZACION';
+  const isStoreCounter = !isRestock && !isQuote && isStoreCounterNote(req.body);
   const allowPendingArrival = Boolean(req.body.allow_pending_arrival);
   const effectiveCustomerName = isRestock
     ? (customer_name && customer_name.trim() ? customer_name.trim() : 'REPOSICIÓN TIENDA')
@@ -3138,9 +3146,9 @@ app.post('/api/sales-notes', (req, res) => {
     return res.status(400).json({ success: false, error: 'Debe especificar el destino/cliente y al menos un producto a despachar.' });
   }
 
-  // Smart Stock Validation: Solo validar contra Stock de Almacén los ítems que físicamente salen de ALMACÉN (NO los de Tienda)
+  // Smart Stock Validation: Solo validar contra Stock de Almacén los ítems que físicamente salen de ALMACÉN (NO Cotizaciones ni Tienda)
   let hasStockShortage = false;
-  if (!isRestock && !isStoreCounter && req.body.status !== 'PRE-RESERVA') {
+  if (!isRestock && !isQuote && !isStoreCounter && req.body.status !== 'PRE-RESERVA') {
     const requestedByProduct = new Map();
     for (const item of items) {
       if (!item.product_id) continue;
@@ -3183,15 +3191,26 @@ app.post('/api/sales-notes', (req, res) => {
       if (match) finalCustId = match.id;
     }
 
-    // Generar código de nota único: REP-001 para Reposición a Tienda o IR42EG para Venta
+    // Generar código de nota único: REP-001 (Reposición), COT-001 (Cotización) o IR42EG (Venta)
     let noteCode;
     if (isRestock) {
       const restockSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE note_type = 'REPOSICION_TIENDA'").get().c || 0) + 1;
       noteCode = `REP-${String(restockSeq).padStart(3, '0')}`;
+    } else if (isQuote) {
+      let quoteSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE note_type = 'COTIZACION' OR note_code LIKE 'COT-%'").get().c || 0) + 1;
+      noteCode = `COT-${String(quoteSeq).padStart(3, '0')}`;
+      while (db.prepare('SELECT id FROM sales_notes WHERE note_code = ?').get(noteCode)) {
+        quoteSeq++;
+        noteCode = `COT-${String(quoteSeq).padStart(3, '0')}`;
+      }
     } else {
-      const nextSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE COALESCE(note_type, 'VENTA') != 'REPOSICION_TIENDA'").get().c || 0) + 1;
+      let nextSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION')").get().c || 0) + 1;
       const clientCodePart = effectiveCustomerName.trim().split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'XX';
       noteCode = `IR${nextSeq}${clientCodePart}`;
+      while (db.prepare('SELECT id FROM sales_notes WHERE note_code = ?').get(noteCode)) {
+        nextSeq++;
+        noteCode = `IR${nextSeq}${clientCodePart}`;
+      }
     }
 
     let totalBoxes = 0;
@@ -3219,26 +3238,28 @@ app.post('/api/sales-notes', (req, res) => {
       totalAmount += sub;
     }
 
-    // Calcular abonos iniciales (siempre 0 para Reposición interna)
+    // Calcular abonos iniciales (siempre 0 para Reposición interna o Cotización)
     let initialPaid = 0;
-    if (!isRestock && payments && Array.isArray(payments)) {
+    if (!isRestock && !isQuote && payments && Array.isArray(payments)) {
       for (const p of payments) {
         initialPaid += parseFloat(p.amount) || 0;
       }
     }
 
-    const balance = isRestock ? 0 : Math.max(0, totalAmount - initialPaid);
-    const isPreReserva = !isRestock && req.body.status === 'PRE-RESERVA';
+    const balance = (isRestock || isQuote) ? 0 : Math.max(0, totalAmount - initialPaid);
+    const isPreReserva = !isRestock && !isQuote && req.body.status === 'PRE-RESERVA';
     const status = isRestock
       ? 'EN_CURSO'
-      : (isPreReserva ? 'PRE-RESERVA' : (balance <= 0 ? 'PAGADO' : 'PENDIENTE'));
+      : isQuote
+        ? 'COTIZACION'
+        : (isPreReserva ? 'PRE-RESERVA' : (balance <= 0 ? 'PAGADO' : 'PENDIENTE'));
 
-    const isImmediateDelivery = !isRestock && req.body.delivery_status === 'ENTREGADO';
-    const deliveryStatus = isRestock ? 'EN_CURSO' : (isImmediateDelivery ? 'ENTREGADO' : 'PENDIENTE');
+    const isImmediateDelivery = !isRestock && !isQuote && req.body.delivery_status === 'ENTREGADO';
+    const deliveryStatus = isRestock ? 'EN_CURSO' : (isQuote ? 'COTIZACION' : (isImmediateDelivery ? 'ENTREGADO' : 'PENDIENTE'));
     const hasWarehouseItems = items.some(it => shouldItemDeductWarehouseStock(it, req.body));
-    const stockDeducted = (isImmediateDelivery && hasWarehouseItems) ? 1 : 0;
+    const stockDeducted = (!isQuote && isImmediateDelivery && hasWarehouseItems) ? 1 : 0;
     const deliveredAt = isImmediateDelivery ? (date || new Date().toISOString().split('T')[0]) : null;
-    const noteType = isRestock ? 'REPOSICION_TIENDA' : 'VENTA';
+    const noteType = isRestock ? 'REPOSICION_TIENDA' : (isQuote ? 'COTIZACION' : 'VENTA');
 
     // Insertar Nota
     const pendingStockArrival = (!isRestock && hasStockShortage && allowPendingArrival) ? 1 : 0;
@@ -3368,14 +3389,14 @@ app.post('/api/sales-notes', (req, res) => {
       }
     }
 
-    // Registrar abonos si existen
+    // Registrar abonos si existen (nunca en Cotizaciones)
     const insertPaymentStmt = db.prepare(`
       INSERT INTO sales_note_payments (
         note_id, payment_method, account_info, amount, payment_date, registered_by
       ) VALUES (?, ?, ?, ?, ?, ?)
     `);
 
-    if (payments && Array.isArray(payments)) {
+    if (!isQuote && !isRestock && payments && Array.isArray(payments)) {
       for (const p of payments) {
         const amt = parseFloat(p.amount) || 0;
         if (amt > 0) {
@@ -3391,38 +3412,40 @@ app.post('/api/sales-notes', (req, res) => {
       }
     }
 
-    // Auto-registrar en Orden del Día para la fecha de venta
-    const noteDate = date || new Date().toISOString().split('T')[0];
-    const dayOfWeekIdx = new Date(noteDate + 'T12:00:00Z').getDay();
-    const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
-    const noteDayName = dayNames[dayOfWeekIdx] || 'LUNES';
+    // Auto-registrar en Orden del Día SOLO para Ventas y Reposiciones (las Cotizaciones quedan en su panel hasta confirmarse)
+    if (!isQuote) {
+      const noteDate = date || new Date().toISOString().split('T')[0];
+      const dayOfWeekIdx = new Date(noteDate + 'T12:00:00Z').getDay();
+      const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+      const noteDayName = dayNames[dayOfWeekIdx] || 'LUNES';
 
-    const maxRn = (db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(noteDate)?.max_rn || 0) + 1;
+      const maxRn = (db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(noteDate)?.max_rn || 0) + 1;
 
-    db.prepare(`
-      INSERT INTO daily_dispatch_orders (
-        date, day_name, supervisor, row_num, activity_or_customer,
-        sales_note_id, sales_note_code, morning_shift, afternoon_shift,
-        status, observations, extra_observations, pending_tasks
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      noteDate,
-      noteDayName,
-      (seller_name || req.user?.name || 'ENCARGADO').toUpperCase(),
-      maxRn,
-      effectiveCustomerName.trim().toUpperCase(),
-      noteId,
-      noteCode,
-      req.body.shift === 'TARDE' ? 0 : 1,
-      req.body.shift === 'TARDE' ? 1 : 0,
-      isImmediateDelivery ? 'ENTREGADO' : 'EN PREPARACIÓN',
-      (notes || '').trim(),
-      '',
-      ''
-    );
+      db.prepare(`
+        INSERT INTO daily_dispatch_orders (
+          date, day_name, supervisor, row_num, activity_or_customer,
+          sales_note_id, sales_note_code, morning_shift, afternoon_shift,
+          status, observations, extra_observations, pending_tasks
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        noteDate,
+        noteDayName,
+        (seller_name || req.user?.name || 'ENCARGADO').toUpperCase(),
+        maxRn,
+        effectiveCustomerName.trim().toUpperCase(),
+        noteId,
+        noteCode,
+        req.body.shift === 'TARDE' ? 0 : 1,
+        req.body.shift === 'TARDE' ? 1 : 0,
+        isImmediateDelivery ? 'ENTREGADO' : 'EN PREPARACIÓN',
+        (notes || '').trim(),
+        '',
+        ''
+      );
+    }
 
     logSecurityEvent(db, {
-      action: isRestock ? 'RESTOCK_CREATED' : 'NOTE_CREATED',
+      action: isRestock ? 'RESTOCK_CREATED' : (isQuote ? 'QUOTE_CREATED' : 'NOTE_CREATED'),
       actorUser: req.user,
       target: noteCode,
       ip: getClientIp(req),
@@ -3678,8 +3701,9 @@ app.put('/api/sales-notes/:id', (req, res) => {
     }
 
     const isRestock = existingNote.note_type === 'REPOSICION_TIENDA' || req.body.note_type === 'REPOSICION_TIENDA';
+    const isQuote = existingNote.note_type === 'COTIZACION' || req.body.note_type === 'COTIZACION';
     const allowPendingArrival = Boolean(req.body.allow_pending_arrival) || existingNote.pending_stock_arrival === 1;
-    const wasStockDeducted = !isRestock && existingNote.stock_deducted === 1;
+    const wasStockDeducted = !isRestock && !isQuote && existingNote.stock_deducted === 1;
 
     // 1. Revertir deducción de stock y movimientos antiguos SOLO para ítems que descontaron de ALMACÉN
     if (wasStockDeducted) {
@@ -3694,9 +3718,9 @@ app.put('/api/sales-notes/:id', (req, res) => {
     }
 
     // 1b. Smart Stock Validation en edición: solo validar contra Stock de Almacén los ítems que salen de ALMACÉN
-    const isEditStoreCounter = !isRestock && isStoreCounterNote(req.body);
+    const isEditStoreCounter = !isRestock && !isQuote && isStoreCounterNote(req.body);
     let hasEditShortage = false;
-    if (!isRestock && !isEditStoreCounter && existingNote.status !== 'PRE-RESERVA') {
+    if (!isRestock && !isQuote && !isEditStoreCounter && existingNote.status !== 'PRE-RESERVA') {
       const reqMap = new Map();
       for (const item of items) {
         if (!item.product_id) continue;
@@ -3837,15 +3861,17 @@ app.put('/api/sales-notes/:id', (req, res) => {
       }
     }
 
-    // Recalcular saldo con todos los pagos registrados (Reposición a Tienda siempre Bs 0 / sin deuda)
-    const paymentsTotal = isRestock
+    // Recalcular saldo con todos los pagos registrados (Reposición a Tienda y Cotización siempre sin deuda/cobro)
+    const paymentsTotal = (isRestock || isQuote)
       ? 0
       : (db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM sales_note_payments WHERE note_id = ?').get(noteId).paid || 0);
     const finalTotalAmount = isRestock ? 0 : totalAmount;
-    const balance = isRestock ? 0 : Math.max(0, finalTotalAmount - paymentsTotal);
+    const balance = (isRestock || isQuote) ? 0 : Math.max(0, finalTotalAmount - paymentsTotal);
     const status = isRestock
       ? (existingNote.status === 'RECIBIDO' ? 'RECIBIDO' : 'EN_CURSO')
-      : (balance <= 0 ? 'PAGADO' : 'PENDIENTE');
+      : isQuote
+        ? 'COTIZACION'
+        : (balance <= 0 ? 'PAGADO' : 'PENDIENTE');
 
     db.prepare(`
       UPDATE sales_notes SET
@@ -3970,6 +3996,162 @@ app.put('/api/sales-notes/:id', (req, res) => {
   } catch (err) {
     console.error('Error updating sales note:', err);
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Confirmar una COTIZACIÓN y convertirla en Nota de Venta oficial (ingresa recién a Orden del Día y Ventas)
+app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
+  const noteId = req.params.id;
+  const {
+    date,
+    due_date,
+    shift,
+    delivery_type,
+    delivery_destination,
+    allow_pending_arrival
+  } = req.body || {};
+
+  const convertTx = db.transaction(() => {
+    const note = db.prepare('SELECT * FROM sales_notes WHERE id = ?').get(noteId);
+    if (!note) throw new Error('Cotización no encontrada.');
+    if (note.status === 'ANULADO') throw new Error('No se puede confirmar una cotización anulada.');
+    if (note.note_type !== 'COTIZACION' && note.status !== 'COTIZACION') {
+      throw new Error(`Este documento (${note.note_code}) ya fue convertido en Nota de Venta.`);
+    }
+
+    const noteItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(noteId);
+    if (noteItems.length === 0) {
+      throw new Error('La cotización no tiene productos cargados.');
+    }
+
+    // Verificar stock en Almacén (salvo si el usuario aprueba "mercadería recién llegada")
+    if (!allow_pending_arrival) {
+      const reqMap = new Map();
+      for (const it of noteItems) {
+        if (!it.product_id) continue;
+        if (String(it.warehouse_source || 'ALMACEN').toUpperCase() === 'TIENDA') continue;
+        reqMap.set(it.product_id, (reqMap.get(it.product_id) || 0) + Number(it.quantity || 0));
+      }
+      const shortages = [];
+      for (const [prodId, reqQty] of reqMap.entries()) {
+        const prod = db.prepare('SELECT sku, name, current_stock FROM products WHERE id = ?').get(prodId);
+        if (prod) {
+          const avail = Math.max(0, Number(prod.current_stock || 0));
+          if (reqQty > avail) {
+            shortages.push(`${prod.sku} (${prod.name}): pide ${reqQty} u., disponible ${avail} u.`);
+          }
+        }
+      }
+      if (shortages.length > 0) {
+        const err = new Error(`Stock insuficiente para confirmar venta: ${shortages.join(' | ')}`);
+        err.code = 'INSUFFICIENT_STOCK';
+        throw err;
+      }
+    }
+
+    // Generar código oficial de Nota de Venta (IR...)
+    let nextSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION')").get().c || 0) + 1;
+    const clientInitials = String(note.customer_name || 'XX').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'XX';
+    let newNoteCode = `IR${nextSeq}${clientInitials}`;
+    while (db.prepare('SELECT id FROM sales_notes WHERE note_code = ?').get(newNoteCode)) {
+      nextSeq++;
+      newNoteCode = `IR${nextSeq}${clientInitials}`;
+    }
+
+    const localToday = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const saleDate = date || localToday;
+    const saleDueDate = due_date || saleDate;
+    const finalDeliveryType = delivery_type || note.delivery_type || 'A su tienda';
+    const finalDestination = delivery_destination !== undefined ? delivery_destination : (note.delivery_destination || note.customer_address || '');
+    const balanceAmt = Math.max(0, Number(note.total_amount || 0));
+
+    db.prepare(`
+      UPDATE sales_notes SET
+        note_code = ?,
+        note_type = 'VENTA',
+        status = 'PENDIENTE',
+        delivery_status = 'PENDIENTE',
+        paid_amount = 0,
+        balance_amount = ?,
+        date = ?,
+        due_date = ?,
+        delivery_type = ?,
+        delivery_destination = ?,
+        stock_deducted = 0,
+        pending_stock_arrival = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(
+      newNoteCode,
+      balanceAmt,
+      saleDate,
+      saleDueDate,
+      finalDeliveryType,
+      finalDestination,
+      allow_pending_arrival ? 1 : 0,
+      noteId
+    );
+
+    // Agregar recién ahora a Orden de Entregas Diario
+    const dayOfWeekIdx = new Date(saleDate + 'T12:00:00Z').getDay();
+    const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+    const noteDayName = dayNames[dayOfWeekIdx] || 'LUNES';
+    const maxRn = (db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(saleDate)?.max_rn || 0) + 1;
+
+    db.prepare(`
+      INSERT INTO daily_dispatch_orders (
+        date, day_name, supervisor, row_num, activity_or_customer,
+        sales_note_id, sales_note_code, morning_shift, afternoon_shift,
+        status, observations, extra_observations, pending_tasks
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EN PREPARACIÓN', ?, '', '')
+    `).run(
+      saleDate,
+      noteDayName,
+      (note.seller_name || req.user?.name || 'ENCARGADO').toUpperCase(),
+      maxRn,
+      note.customer_name,
+      noteId,
+      newNoteCode,
+      shift === 'TARDE' ? 0 : 1,
+      shift === 'TARDE' ? 1 : 0,
+      (note.notes || '').trim()
+    );
+
+    logSecurityEvent(db, {
+      action: 'QUOTE_CONVERTED_TO_SALE',
+      actorUser: req.user,
+      target: newNoteCode,
+      ip: getClientIp(req),
+      details: {
+        actor_name: (req.user?.name || req.user?.username || 'USUARIO').toUpperCase(),
+        from_quote: note.note_code,
+        customer: note.customer_name,
+        total_amount: note.total_amount,
+        sale_date: saleDate
+      }
+    });
+
+    return {
+      noteId: Number(noteId),
+      oldCode: note.note_code,
+      newCode: newNoteCode,
+      saleDate
+    };
+  });
+
+  try {
+    const result = convertTx();
+    res.json({
+      success: true,
+      data: result,
+      message: `¡Cotización ${result.oldCode} confirmada! Convertida en Nota de Venta ${result.newCode} y agregada al Orden del Día.`
+    });
+  } catch (err) {
+    res.status(err.code === 'INSUFFICIENT_STOCK' ? 400 : 500).json({
+      success: false,
+      code: err.code || undefined,
+      error: err.message
+    });
   }
 });
 
@@ -4351,10 +4533,13 @@ app.post('/api/trash/sales-notes/:id/restore', requireRoles('SUPER_ADMIN', 'ADMI
     if (note.status !== 'ANULADO') throw new Error('Esta nota ya está activa.');
 
     const isRestock = note.note_type === 'REPOSICION_TIENDA' || String(note.note_code || '').startsWith('REP-');
+    const isQuote = note.note_type === 'COTIZACION' || String(note.note_code || '').startsWith('COT-');
     const restoredStatus = isRestock
       ? 'EN_CURSO'
-      : (Number(note.balance_amount || 0) <= 0 ? 'PAGADO' : 'PENDIENTE');
-    const restoredDelivery = isRestock ? 'EN_CURSO' : 'PENDIENTE';
+      : isQuote
+        ? 'COTIZACION'
+        : (Number(note.balance_amount || 0) <= 0 ? 'PAGADO' : 'PENDIENTE');
+    const restoredDelivery = isRestock ? 'EN_CURSO' : (isQuote ? 'COTIZACION' : 'PENDIENTE');
 
     db.prepare(`
       UPDATE sales_notes SET
@@ -4439,13 +4624,27 @@ app.get('/api/daily-orders', (req, res) => {
       ORDER BY section ASC, row_num ASC, id ASC
     `).all(date);
 
-    // Also get sales notes created on this date
+    // Also get sales notes created on this date (excluyendo Cotizaciones)
     const dateSalesNotes = db.prepare(`
       SELECT id, note_code, customer_name, seller_name, total_amount, paid_amount, balance_amount, status, delivery_destination
       FROM sales_notes
-      WHERE date = ? AND status != 'ANULADO'
+      WHERE date = ? AND status != 'ANULADO' AND COALESCE(note_type, 'VENTA') != 'COTIZACION'
       ORDER BY id ASC
     `).all(date);
+
+    // Cotizaciones activas en espera de confirmación del cliente
+    const activeQuotations = db.prepare(`
+      SELECT
+        sn.id, sn.note_code, sn.customer_id, sn.customer_name, sn.customer_phone,
+        sn.seller_name, sn.date, sn.due_date, sn.total_boxes, sn.total_units,
+        sn.total_amount, sn.notes, sn.delivery_destination, sn.status, sn.note_type,
+        (SELECT COUNT(id) FROM sales_note_items WHERE note_id = sn.id) AS items_count
+      FROM sales_notes sn
+      WHERE COALESCE(sn.note_type, 'VENTA') = 'COTIZACION'
+        AND COALESCE(sn.status, '') != 'ANULADO'
+      ORDER BY sn.id DESC
+      LIMIT 100
+    `).all();
 
     const firstNoteCreator = orders.find(o => o.note_seller_name)?.note_seller_name 
       || dateSalesNotes.find(n => n.seller_name)?.seller_name 
@@ -4511,7 +4710,8 @@ app.get('/api/daily-orders', (req, res) => {
         sideItems,
         dateSalesNotes,
         truckReservations,
-        preReservaSalesNotes
+        preReservaSalesNotes,
+        activeQuotations
       }
     });
   } catch (err) {
@@ -4792,7 +4992,7 @@ app.post('/api/daily-orders/sync-notes', (req, res) => {
 
     const notes = db.prepare(`
       SELECT * FROM sales_notes 
-      WHERE date = ? AND status != 'ANULADO'
+      WHERE date = ? AND status != 'ANULADO' AND COALESCE(note_type, 'VENTA') != 'COTIZACION'
       ORDER BY id ASC
     `).all(date);
 

@@ -328,6 +328,7 @@ export default function DailyOrdersSection({
   onOpenEditNote, 
   onOpenNewNote, 
   onOpenNewRestock,
+  onOpenNewQuote,
   onOpenAddPayment, 
   onNavigateToContainers,
   onNavigateToWeekly,
@@ -373,6 +374,78 @@ export default function DailyOrdersSection({
     }
   };
 
+  // Confirmar una Cotización y convertirla en Nota de Venta real (pasa recién a Orden del Día y Ventas)
+  const handleConvertQuoteToSale = async (quote, allowPending = false) => {
+    if (!quote?.id) return;
+    if (!allowPending) {
+      const amountTxt = Number(quote.total_amount || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const ok = window.confirm(
+        `¿Confirmar la cotización ${quote.note_code} de ${quote.customer_name} (Bs ${amountTxt}) y convertirla en Nota de Venta?\n\n• Se le asignará código oficial IR...\n• Ingresará automáticamente al Orden de Entregas Diario de ${activeDay?.dateFull || 'hoy'}.\n• Recién entrará en Ventas y Cuentas por Cobrar.`
+      );
+      if (!ok) return;
+    }
+
+    setConvertingQuoteId(quote.id);
+    try {
+      const res = await fetch(`/api/sales-notes/${quote.id}/convert-to-sale`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: activeDay?.dateIso,
+          allow_pending_arrival: allowPending
+        })
+      }).then(r => r.json());
+
+      if (res.success) {
+        setToast(res.message || `¡Cotización convertida en Nota de Venta ${res.data?.newCode || ''}!`);
+        setTimeout(() => setToast(''), 5000);
+        await fetchDailyOrders();
+        if (onOrderDelivered) onOrderDelivered();
+      } else if (res.code === 'INSUFFICIENT_STOCK' && !allowPending) {
+        const force = window.confirm(
+          `${res.error}\n\n¿Deseas confirmarla de todas formas como "Mercadería recién llegada (Pendiente de carga)"?`
+        );
+        if (force) {
+          await handleConvertQuoteToSale(quote, true);
+        }
+      } else {
+        alert(res.error || 'No se pudo convertir la cotización.');
+      }
+    } catch (err) {
+      alert('Error de conexión: ' + err.message);
+    } finally {
+      setConvertingQuoteId(null);
+    }
+  };
+
+  // Enviar una Cotización a la Papelera
+  const handleDeleteQuotation = async (quote) => {
+    if (!quote?.id) return;
+    const ok = window.confirm(
+      `¿Seguro que quieres borrar la cotización ${quote.note_code} (${quote.customer_name}) y enviarla a la Papelera?\n\nNo se perderá ningún dato: quedará archivada en Reportes → Papelera.`
+    );
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/api/sales-notes/${quote.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Cotización archivada desde panel de Cotizaciones' })
+      }).then(r => r.json());
+
+      if (res.success) {
+        setToast(`Cotización ${quote.note_code} enviada a la Papelera.`);
+        setTimeout(() => setToast(''), 4000);
+        await fetchDailyOrders();
+        if (onOrderDelivered) onOrderDelivered();
+      } else {
+        alert(res.error || 'No se pudo enviar la cotización a la Papelera.');
+      }
+    } catch (err) {
+      alert('Error de conexión: ' + err.message);
+    }
+  };
+
   // Days dates mapping for current week offset
   const weekDays = useMemo(() => {
     const monday = getMonday(new Date(), weekOffset);
@@ -405,6 +478,8 @@ export default function DailyOrdersSection({
   const [dateSalesNotes, setDateSalesNotes] = useState([]);
   const [truckReservations, setTruckReservations] = useState([]);
   const [preReservaSalesNotes, setPreReservaSalesNotes] = useState([]);
+  const [activeQuotations, setActiveQuotations] = useState([]);
+  const [convertingQuoteId, setConvertingQuoteId] = useState(null);
   const [customersList, setCustomersList] = useState([]);
   const [recentSalesNotes, setRecentSalesNotes] = useState([]);
 
@@ -541,6 +616,7 @@ export default function DailyOrdersSection({
         setDateSalesNotes(res.data.dateSalesNotes || []);
         setTruckReservations(res.data.truckReservations || []);
         setPreReservaSalesNotes(res.data.preReservaSalesNotes || []);
+        setActiveQuotations(res.data.activeQuotations || []);
       } else {
         throw new Error(res.error || 'Error al cargar orden del día');
       }
@@ -2651,6 +2727,213 @@ export default function DailyOrdersSection({
                   );
                 })}
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* 5. COTIZACIONES EN ESPERA DE CONFIRMACIÓN */}
+        <div style={{
+          background: 'var(--bg-subtle-box)',
+          border: '1.5px solid rgba(13, 148, 136, 0.35)',
+          borderRadius: '12px',
+          padding: '16px'
+        }}>
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+            marginBottom: '12px'
+          }}>
+            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f766e', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <FileText size={15} />
+              <span>COTIZACIONES</span>
+              <span style={{
+                fontSize: '0.68rem',
+                fontWeight: 900,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: 'rgba(13, 148, 136, 0.14)',
+                color: '#0f766e',
+                border: '1px solid rgba(13, 148, 136, 0.35)'
+              }}>
+                {activeQuotations.length}
+              </span>
+            </div>
+            {onOpenNewQuote && (
+              <button
+                type="button"
+                onClick={onOpenNewQuote}
+                style={{
+                  fontSize: '0.72rem',
+                  padding: '4px 10px',
+                  gap: '4px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(13, 148, 136, 0.45)',
+                  background: 'rgba(13, 148, 136, 0.1)',
+                  color: '#0f766e',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  cursor: 'pointer'
+                }}
+                title="Crear nueva Cotización / Proforma"
+              >
+                <Plus size={12} />
+                <span>Cotizar</span>
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '340px', overflowY: 'auto' }}>
+            {activeQuotations.length === 0 ? (
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '14px 4px' }}>
+                <FileText size={20} style={{ margin: '0 auto 5px', opacity: 0.45, color: '#0d9488' }} />
+                Sin cotizaciones en espera. Se mantienen aquí hasta que el cliente confirme el pedido.
+              </div>
+            ) : (
+              activeQuotations.map((q, idx) => {
+                const quoteNum = idx + 1;
+                const totalFormatted = Number(q.total_amount || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                return (
+                  <div
+                    key={q.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      padding: '8px 10px',
+                      borderRadius: '10px',
+                      background: 'rgba(13, 148, 136, 0.06)',
+                      border: '1px solid rgba(13, 148, 136, 0.25)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+                        <span
+                          style={{
+                            minWidth: '24px',
+                            height: '24px',
+                            borderRadius: '7px',
+                            background: 'rgba(13, 148, 136, 0.16)',
+                            color: '#0f766e',
+                            fontSize: '0.72rem',
+                            fontWeight: 900,
+                            fontFamily: 'var(--font-mono)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                          }}
+                        >
+                          #{quoteNum}
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                            <span style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 900,
+                              fontFamily: 'var(--font-mono)',
+                              color: '#0f766e',
+                              background: 'rgba(13, 148, 136, 0.14)',
+                              padding: '1px 6px',
+                              borderRadius: '5px'
+                            }}>
+                              {q.note_code}
+                            </span>
+                            <span style={{
+                              fontSize: '0.76rem',
+                              fontWeight: 800,
+                              color: 'var(--text-main)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {q.customer_name}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                            {q.date} • {q.items_count || 0} prod. • <strong style={{ color: '#0f766e', fontFamily: 'var(--font-mono)' }}>Bs {totalFormatted}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {q.notes && (
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '30px' }}>
+                        {q.notes}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: '2px' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSalesNote(q.id)}
+                        className="btn btn-secondary"
+                        style={{ padding: '4px 7px', fontSize: '0.68rem', gap: '3px' }}
+                        title="Editar productos o precios de esta cotización"
+                      >
+                        <Pencil size={11} />
+                        <span>Editar</span>
+                      </button>
+
+                      {onOpenPrintNote && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`/api/sales-notes/${q.id}`).then(r => r.json());
+                              if (res.success && res.data) onOpenPrintNote(res.data);
+                            } catch (err) {
+                              console.error('Error al abrir impresión de cotización:', err);
+                            }
+                          }}
+                          className="btn btn-secondary"
+                          style={{ padding: '4px 7px', fontSize: '0.68rem', gap: '3px' }}
+                          title="Imprimir / Enviar Cotización en Imagen o PDF por WhatsApp"
+                        >
+                          <Printer size={11} />
+                          <span>PDF / WA</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={convertingQuoteId === q.id}
+                        onClick={() => handleConvertQuoteToSale(q)}
+                        style={{
+                          padding: '4px 9px',
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          borderRadius: '7px',
+                          background: '#059669',
+                          color: '#ffffff',
+                          border: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer',
+                          opacity: convertingQuoteId === q.id ? 0.6 : 1
+                        }}
+                        title="El cliente confirmó: convertir esta Cotización en Nota de Venta real"
+                      >
+                        <CheckCircle2 size={11} />
+                        <span>{convertingQuoteId === q.id ? 'Confirmando...' : 'Confirmar Venta'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuotation(q)}
+                        className="btn btn-secondary"
+                        style={{ padding: '4px', border: 'none', color: '#fb7185' }}
+                        title="Enviar cotización a la Papelera"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

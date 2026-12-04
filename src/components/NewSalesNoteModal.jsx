@@ -19,7 +19,8 @@ import {
   Clock,
   Save,
   RefreshCw,
-  Store
+  Store,
+  FileText
 } from 'lucide-react';
 
 // Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
@@ -313,6 +314,7 @@ export default function NewSalesNoteModal({
   const [customers, setCustomers] = useState([]);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [isRestockMode, setIsRestockMode] = useState(false);
+  const [isQuoteMode, setIsQuoteMode] = useState(false);
   const [dispatchChannel, setDispatchChannel] = useState('ALMACEN'); // 'ALMACEN' | 'TIENDA_A_ALMACEN' | 'VENTA_RAPIDA_TIENDA'
   const [restockShift, setRestockShift] = useState('MAÑANA');
   const [allowPendingArrival, setAllowPendingArrival] = useState(false);
@@ -376,7 +378,9 @@ export default function NewSalesNoteModal({
       setQuickStockBoxes('1');
       if (noteToEdit) {
         const editingRestock = noteToEdit.note_type === 'REPOSICION_TIENDA';
+        const editingQuote = noteToEdit.note_type === 'COTIZACION' || noteToEdit.status === 'COTIZACION';
         setIsRestockMode(editingRestock);
+        setIsQuoteMode(editingQuote);
         setAllowPendingArrival(Boolean(noteToEdit.pending_stock_arrival));
         setRestockShift('MAÑANA');
         setSelectedCustomer({
@@ -483,7 +487,9 @@ export default function NewSalesNoteModal({
         }
       } else {
         const startAsRestock = initialNoteType === 'REPOSICION_TIENDA';
+        const startAsQuote = initialNoteType === 'COTIZACION';
         setIsRestockMode(startAsRestock);
+        setIsQuoteMode(startAsQuote);
         setDispatchChannel('ALMACEN');
         setAllowPendingArrival(false);
         setRestockShift('MAÑANA');
@@ -1005,8 +1011,8 @@ export default function NewSalesNoteModal({
       }
     }
 
-    // Smart Stock Validation (Option 2) before submit
-    if (!isRestockMode && stockShortages.length > 0 && !allowPendingArrival) {
+    // Smart Stock Validation (Option 2) before submit (Cotizaciones nunca bloquean por stock)
+    if (!isRestockMode && !isQuoteMode && stockShortages.length > 0 && !allowPendingArrival) {
       setErrorMessage('Hay productos con stock insuficiente. Ajusta la cantidad, usa "Ingreso Rápido" o marca la casilla "Mercadería recién llegada".');
       return;
     }
@@ -1014,21 +1020,23 @@ export default function NewSalesNoteModal({
     setIsSubmitting(true);
     try {
       // Submit note
-      const isQuickStoreSale = !isRestockMode && dispatchChannel === 'VENTA_RAPIDA_TIENDA';
-      const isStoreToWarehouse = !isRestockMode && dispatchChannel === 'TIENDA_A_ALMACEN';
+      const isQuickStoreSale = !isRestockMode && !isQuoteMode && dispatchChannel === 'VENTA_RAPIDA_TIENDA';
+      const isStoreToWarehouse = !isRestockMode && !isQuoteMode && dispatchChannel === 'TIENDA_A_ALMACEN';
       const resolvedDeliveryType = isRestockMode
         ? 'Reposición a Tienda'
-        : isQuickStoreSale
-          ? 'Venta Rápida en Tienda (Mostrador)'
-          : isStoreToWarehouse
-            ? 'Enviado desde Tienda (Cargar en Almacén)'
-            : (deliveryType || 'A su tienda');
+        : isQuoteMode
+          ? 'Cotización / Proforma'
+          : isQuickStoreSale
+            ? 'Venta Rápida en Tienda (Mostrador)'
+            : isStoreToWarehouse
+              ? 'Enviado desde Tienda (Cargar en Almacén)'
+              : (deliveryType || 'A su tienda');
 
       const payload = {
-        note_type: isRestockMode ? 'REPOSICION_TIENDA' : 'VENTA',
-        dispatch_channel: dispatchChannel,
-        delivery_status: isQuickStoreSale ? 'ENTREGADO' : 'PENDIENTE',
-        allow_pending_arrival: !isRestockMode && allowPendingArrival,
+        note_type: isRestockMode ? 'REPOSICION_TIENDA' : (isQuoteMode ? 'COTIZACION' : 'VENTA'),
+        dispatch_channel: isQuoteMode ? 'COTIZACION' : dispatchChannel,
+        delivery_status: isQuoteMode ? 'COTIZACION' : (isQuickStoreSale ? 'ENTREGADO' : 'PENDIENTE'),
+        allow_pending_arrival: !isRestockMode && !isQuoteMode && allowPendingArrival,
         shift: restockShift,
         customer_id: isRestockMode ? null : finalCustId,
         customer_name: isRestockMode ? 'REPOSICIÓN TIENDA CENTRAL' : custName,
@@ -1059,7 +1067,7 @@ export default function NewSalesNoteModal({
           unit_price: isRestockMode ? 0 : (parseFloat(it.unit_price) || 0),
           warehouse_source: isQuickStoreSale ? 'TIENDA' : (it.warehouse_source || 'ALMACEN')
         })),
-        payments: isRestockMode ? [] : (() => {
+        payments: (isRestockMode || isQuoteMode) ? [] : (() => {
           const list = [];
           newPayments.forEach(p => {
             if (p.payment_method === 'POR EFECTIVO Y TRANSFERENCIA') {
@@ -1187,24 +1195,30 @@ export default function NewSalesNoteModal({
             <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-white shadow-md shrink-0 ${
               isRestockMode
                 ? 'bg-gradient-to-br from-indigo-500 to-violet-600 shadow-indigo-500/30'
-                : 'bg-gradient-to-br from-cyan-500 to-blue-600 shadow-cyan-500/30'
+                : isQuoteMode
+                  ? 'bg-gradient-to-br from-teal-500 to-emerald-600 shadow-teal-500/30'
+                  : 'bg-gradient-to-br from-cyan-500 to-blue-600 shadow-cyan-500/30'
             }`}>
-              {isRestockMode ? <Store size={19} /> : <Package size={19} />}
+              {isRestockMode ? <Store size={19} /> : isQuoteMode ? <FileText size={19} /> : <Package size={19} />}
             </div>
             <div className="min-w-0 flex-1">
               <h3 className="font-heading text-sm sm:text-lg font-black text-slate-900 dark:text-white m-0 truncate">
                 {isRestockMode
                   ? (noteToEdit ? `Editar Reposición: ${noteToEdit.note_code}` : 'Pedido de Reposición a Tienda')
-                  : (noteToEdit ? `Editar Nota: ${noteToEdit.note_code}` : 'Emitir Nota de Despacho & Venta')}
+                  : isQuoteMode
+                    ? (noteToEdit ? `Editar Cotización: ${noteToEdit.note_code}` : 'Nueva Cotización / Proforma')
+                    : (noteToEdit ? `Editar Nota: ${noteToEdit.note_code}` : 'Emitir Nota de Despacho & Venta')}
               </h3>
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 m-0 truncate">
                 {isRestockMode
                   ? 'Almacén → Tienda • En curso y editable hasta confirmar llegada a tienda'
-                  : noteToEdit
-                    ? `Cliente: ${selectedCustomer?.name || noteToEdit.customer_name}`
-                    : selectedCustomer 
-                      ? `Cliente: ${selectedCustomer.name}` 
-                      : 'Paso 1: Selecciona o registra al cliente'}
+                  : isQuoteMode
+                    ? 'Proforma referencial • No descuenta stock ni suma a ventas hasta confirmar pedido'
+                    : noteToEdit
+                      ? `Cliente: ${selectedCustomer?.name || noteToEdit.customer_name}`
+                      : selectedCustomer 
+                        ? `Cliente: ${selectedCustomer.name}` 
+                        : 'Paso 1: Selecciona o registra al cliente'}
               </p>
             </div>
           </div>
@@ -1239,20 +1253,20 @@ export default function NewSalesNoteModal({
 
             {!isCreatingCustomer ? (
               <div>
-                {/* Quick Shortcuts: 1) Venta Rápida de Mostrador en Tienda & 2) Reposición Interna a Tienda */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3.5">
-                  {/* Shortcut A: Venta Rápida en Tienda (Alicate / Mostrador) */}
-                  <div className="p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/40 flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-[#FF8C00] text-white flex items-center justify-center shrink-0">
-                        <Store size={17} />
+                {/* Quick Shortcuts: 1) Venta Rápida en Tienda, 2) Reposición a Tienda & 3) Cotización / Proforma */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3.5">
+                  {/* Shortcut A: Venta Rápida en Tienda */}
+                  <div className="p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/40 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-[#FF8C00] text-white flex items-center justify-center shrink-0">
+                        <Store size={16} />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-200">
-                          Venta Rápida en Tienda
+                        <div className="text-xs font-black text-amber-950 dark:text-amber-200 truncate">
+                          Venta Rápida Tienda
                         </div>
-                        <div className="text-[11px] text-amber-800/85 dark:text-amber-300/80">
-                          Cliente compra en mostrador y se lo lleva ahora (No va a cola de Almacén).
+                        <div className="text-[10px] text-amber-800/85 dark:text-amber-300/80 leading-tight">
+                          Mostrador directo (no va a Almacén).
                         </div>
                       </div>
                     </div>
@@ -1261,6 +1275,7 @@ export default function NewSalesNoteModal({
                       onClick={() => {
                         const activeUser = getActiveSessionUserName();
                         setIsRestockMode(false);
+                        setIsQuoteMode(false);
                         setDispatchChannel('VENTA_RAPIDA_TIENDA');
                         setSelectedCustomer({ id: null, name: '', phone: '', address: 'EN TIENDA', code: 'TIENDA' });
                         setSellerName(activeUser);
@@ -1269,24 +1284,24 @@ export default function NewSalesNoteModal({
                         setItems(prev => prev.map(it => ({ ...it, sale_mode: 'UNIDAD', warehouse_source: 'TIENDA' })));
                         setErrorMessage('');
                       }}
-                      className="py-2 px-3 rounded-xl bg-[#FF8C00] hover:bg-[#e67e00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                      className="py-1.5 px-2.5 rounded-xl bg-[#FF8C00] hover:bg-[#e67e00] text-white text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
                     >
-                      <span>Venta Tienda</span>
+                      <span>Tienda</span>
                     </button>
                   </div>
 
                   {/* Shortcut B: Pedido Interno de Reposición a Tienda */}
-                  <div className="p-3 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/40 flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                        <Store size={17} />
+                  <div className="p-3 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-500/40 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                        <Store size={16} />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-black text-indigo-950 dark:text-indigo-200">
-                          Reposición Almacén → Tienda
+                        <div className="text-xs font-black text-indigo-950 dark:text-indigo-200 truncate">
+                          Reposición a Tienda
                         </div>
-                        <div className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
-                          Pedir mercadería a Almacén para llenar Tienda (Sin cobro).
+                        <div className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80 leading-tight">
+                          Pedir a Almacén (sin cobro).
                         </div>
                       </div>
                     </div>
@@ -1294,17 +1309,79 @@ export default function NewSalesNoteModal({
                       type="button"
                       onClick={() => {
                         setIsRestockMode(true);
+                        setIsQuoteMode(false);
                         setSelectedCustomer({ id: null, name: 'REPOSICIÓN TIENDA CENTRAL', phone: '', address: 'TIENDA CENTRAL', code: 'INTERNO' });
                         setDeliveryType('Reposición a Tienda');
                         setDestination('TIENDA CENTRAL');
                         setErrorMessage('');
                       }}
-                      className="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                      className="py-1.5 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
                     >
-                      <span>Reposición</span>
+                      <span>Pedir</span>
+                    </button>
+                  </div>
+
+                  {/* Shortcut C: Cotización / Proforma */}
+                  <div className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-all ${
+                    isQuoteMode
+                      ? 'bg-teal-100/90 dark:bg-teal-950/50 border-teal-500 ring-2 ring-teal-400/40'
+                      : 'bg-teal-50/85 dark:bg-teal-950/30 border-teal-300 dark:border-teal-500/40'
+                  }`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
+                        <FileText size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-teal-950 dark:text-teal-200 truncate">
+                          Cotización / Proforma
+                        </div>
+                        <div className="text-[10px] text-teal-800/85 dark:text-teal-300/80 leading-tight">
+                          Sin descontar stock hasta confirmar.
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsRestockMode(false);
+                        setIsQuoteMode(prev => !prev);
+                        setDispatchChannel('ALMACEN');
+                        setErrorMessage('');
+                      }}
+                      className={`py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 cursor-pointer shadow-xs ${
+                        isQuoteMode
+                          ? 'bg-teal-800 text-white'
+                          : 'bg-teal-600 hover:bg-teal-500 text-white'
+                      }`}
+                    >
+                      <span>{isQuoteMode ? 'Activo ✓' : 'Cotizar'}</span>
                     </button>
                   </div>
                 </div>
+
+                {isQuoteMode && (
+                  <div className="mb-3.5 p-3 rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-400 dark:border-teal-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 text-xs text-teal-900 dark:text-teal-200 font-bold">
+                      <FileText size={16} className="text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span>
+                        Modo <strong>COTIZACIÓN / PROFORMA</strong> activo: elige un cliente abajo o haz clic en "Cotización Rápida" si el cliente aún no está registrado.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsRestockMode(false);
+                        setIsQuoteMode(true);
+                        setSelectedCustomer({ id: null, name: '', phone: '', address: '', code: 'COT' });
+                        setDeliveryType('Cotización / Proforma');
+                        setErrorMessage('');
+                      }}
+                      className="py-1.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-extrabold shrink-0 cursor-pointer"
+                    >
+                      Cotización Rápida →
+                    </button>
+                  </div>
+                )}
 
                 {/* Search & Action Banner */}
                 <div className="bg-gradient-to-r from-cyan-50/80 to-indigo-50/80 dark:from-cyan-950/30 dark:to-indigo-950/30 border border-cyan-200 dark:border-cyan-500/40 rounded-2xl p-3.5 sm:p-5 mb-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
@@ -1651,8 +1728,50 @@ export default function NewSalesNoteModal({
                   )}
                 </div>
 
+                {/* Campos Rápidos en Cotización Rápida sin cliente registrado */}
+                {isQuoteMode && !selectedCustomer.id && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-teal-300/60 dark:border-teal-500/30">
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                        Nombre del Cliente / Empresa *
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedCustomer.name || ''}
+                        onChange={e => setSelectedCustomer(prev => ({ ...prev, name: e.target.value.toUpperCase() }))}
+                        placeholder="Ej. FERRETERÍA CENTRAL"
+                        className="form-input text-xs font-bold h-9 w-full bg-white dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                        N° Celular / WhatsApp (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedCustomer.phone || ''}
+                        onChange={e => setSelectedCustomer(prev => ({ ...prev, phone: e.target.value }))}
+                        placeholder="Ej. 70012345"
+                        className="form-input text-xs font-bold h-9 w-full bg-white dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                        Ciudad / Dirección (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedCustomer.address || ''}
+                        onChange={e => setSelectedCustomer(prev => ({ ...prev, address: e.target.value }))}
+                        placeholder="Ej. Cochabamba"
+                        className="form-input text-xs font-bold h-9 w-full bg-white dark:bg-slate-900"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {/* Campos Rápidos en Venta Rápida en Tienda: Nombre y Celular Opcionales + Entrega Directa EN TIENDA */}
-                {!isRestockMode && dispatchChannel === 'VENTA_RAPIDA_TIENDA' && (
+                {!isRestockMode && !isQuoteMode && dispatchChannel === 'VENTA_RAPIDA_TIENDA' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-amber-300/60 dark:border-amber-500/30">
                     <div>
                       <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
@@ -1693,70 +1812,93 @@ export default function NewSalesNoteModal({
                 )}
               </div>
 
-              {/* Selector de Canal de Despacho (Almacén vs Enviado desde Tienda vs Venta Rápida en Tienda) */}
+              {/* Selector de Canal / Tipo de Documento (Despacho Almacén, Tienda→Almacén, Venta Tienda o Cotización) */}
               {!isRestockMode && (
                 <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3">
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-                    ¿Dónde se entrega o quién despacha este pedido?
+                    Tipo de documento / ¿Dónde se entrega este pedido?
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={() => {
+                        setIsQuoteMode(false);
                         setDispatchChannel('ALMACEN');
                         setDeliveryType('A su tienda');
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        dispatchChannel === 'ALMACEN'
+                        !isQuoteMode && dispatchChannel === 'ALMACEN'
                           ? 'bg-cyan-50 dark:bg-cyan-500/20 border-cyan-500 text-cyan-900 dark:text-cyan-200 font-extrabold shadow-xs'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       <div className="text-xs font-black flex items-center gap-1.5">
                         <Package size={14} className="shrink-0" />
-                        <span>1. Despacho por Almacén</span>
+                        <span>1. Despacho Almacén</span>
                       </div>
-                      <div className="text-[10px] opacity-80 mt-0.5">Pedido que Almacén alista y lleva a entregar.</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">Almacén alista y lleva a entregar.</div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
+                        setIsQuoteMode(false);
                         setDispatchChannel('TIENDA_A_ALMACEN');
                         setDeliveryType('Enviado desde Tienda (Cargar en Almacén)');
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        dispatchChannel === 'TIENDA_A_ALMACEN'
+                        !isQuoteMode && dispatchChannel === 'TIENDA_A_ALMACEN'
                           ? 'bg-amber-50 dark:bg-amber-500/20 border-[#FF8C00] text-amber-950 dark:text-amber-200 font-extrabold shadow-xs'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       <div className="text-xs font-black flex items-center gap-1.5">
                         <Store size={14} className="shrink-0" />
-                        <span>2. Tienda manda a Almacén</span>
+                        <span>2. Tienda → Almacén</span>
                       </div>
-                      <div className="text-[10px] opacity-80 mt-0.5">Vendido en Tienda para que Almacén lo cargue.</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">Vendido en Tienda para cargar en Almacén.</div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
+                        setIsQuoteMode(false);
                         setDispatchChannel('VENTA_RAPIDA_TIENDA');
                         setDeliveryType('Venta Rápida en Tienda (Mostrador)');
                         setDestination('MOSTRADOR TIENDA');
                         setItems(prev => prev.map(it => ({ ...it, warehouse_source: 'TIENDA' })));
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        dispatchChannel === 'VENTA_RAPIDA_TIENDA'
+                        !isQuoteMode && dispatchChannel === 'VENTA_RAPIDA_TIENDA'
                           ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-500 text-emerald-950 dark:text-emerald-200 font-extrabold shadow-xs'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       <div className="text-xs font-black flex items-center gap-1.5">
                         <Store size={14} className="shrink-0" />
-                        <span>3. Venta Rápida en Tienda</span>
+                        <span>3. Venta en Tienda</span>
                       </div>
-                      <div className="text-[10px] opacity-80 mt-0.5">Cliente se lo lleva ahora en mostrador (Va a Orden de Tienda).</div>
+                      <div className="text-[10px] opacity-80 mt-0.5">Se lo lleva ahora en mostrador.</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsQuoteMode(true);
+                        setDispatchChannel('ALMACEN');
+                        setDeliveryType('Cotización / Proforma');
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        isQuoteMode
+                          ? 'bg-teal-50 dark:bg-teal-500/25 border-teal-500 text-teal-950 dark:text-teal-200 font-extrabold shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="text-xs font-black flex items-center gap-1.5">
+                        <FileText size={14} className="shrink-0" />
+                        <span>4. Cotización / Proforma</span>
+                      </div>
+                      <div className="text-[10px] opacity-80 mt-0.5">Solo cotiza precios (no descuenta stock).</div>
                     </button>
                   </div>
                 </div>
@@ -2246,6 +2388,62 @@ export default function NewSalesNoteModal({
                 </div>
               </div>
             </div>
+          ) : isQuoteMode ? (
+            <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-4 mb-5">
+              <div className="bg-white dark:bg-slate-800/60 border border-teal-200 dark:border-teal-500/40 rounded-2xl p-4 sm:p-5 flex flex-col gap-3 shadow-xs">
+                <div className="flex items-center gap-2">
+                  <FileText size={17} className="text-teal-600 dark:text-teal-400" />
+                  <span className="text-xs sm:text-sm font-black text-teal-800 dark:text-teal-300 uppercase tracking-wide">
+                    3. Condiciones y Observaciones de la Cotización
+                  </span>
+                </div>
+                <div>
+                  <label className="form-label text-[11px] mb-1">Observaciones / Validez / Condiciones</label>
+                  <input
+                    type="text"
+                    className="form-input text-xs h-10 w-full"
+                    placeholder="Ej. Precios válidos por 7 días, entrega inmediata en tienda o envío a destino..."
+                    value={notes}
+                    onChange={e => setNotes(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label text-[11px] mb-1">Destino / Ciudad referencial</label>
+                  <input
+                    type="text"
+                    className="form-input text-xs h-10 w-full"
+                    placeholder="Ej. Cochabamba / Sucre / La Paz..."
+                    value={destination}
+                    onChange={e => setDestination(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="bg-teal-50/75 dark:bg-teal-950/35 border border-teal-300 dark:border-teal-500/40 rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-xs">
+                <div>
+                  <span className="text-xs font-black text-teal-800 dark:text-teal-300 uppercase tracking-wider block mb-3">
+                    Resumen de Cotización / Proforma
+                  </span>
+                  <div className="flex justify-between py-2 border-b border-teal-200/70 dark:border-teal-500/20 text-xs sm:text-sm">
+                    <span className="text-slate-600 dark:text-slate-300">Ítems cotizados:</span>
+                    <span className="font-black text-slate-900 dark:text-white">{items.filter(it => it.sku || it.description).length}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-teal-200/70 dark:border-teal-500/20 text-xs sm:text-sm">
+                    <span className="text-slate-600 dark:text-slate-300">Total Cajas / Unid.:</span>
+                    <span className="font-black font-mono text-slate-900 dark:text-white">{totalBoxes} cj ({totalUnits} u.)</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-3">
+                    <span className="font-black text-slate-800 dark:text-white text-sm">TOTAL COTIZACIÓN:</span>
+                    <span className="font-black font-mono text-xl sm:text-2xl text-teal-700 dark:text-teal-300">
+                      Bs {grandTotal.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-3 p-2.5 rounded-xl text-center font-black text-[11px] tracking-wider uppercase bg-teal-600 text-white">
+                  COTIZACIÓN EN ESPERA • NO DESCUENTA STOCK NI SUMA A CAJA
+                </div>
+              </div>
+            </div>
           ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-4 mb-5">
             {/* Left: Abonos a Cuenta & Observaciones */}
@@ -2701,7 +2899,7 @@ export default function NewSalesNoteModal({
           )}
 
           {/* Smart Stock Validation Control Box (Option 2: Controlled Newly-Arrived Override) */}
-          {!isRestockMode && stockShortages.length > 0 && (
+          {!isRestockMode && !isQuoteMode && stockShortages.length > 0 && (
             <div className="bg-amber-50/90 dark:bg-amber-950/30 border-2 border-amber-400/80 dark:border-amber-500/50 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
               <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
                 <AlertCircle size={18} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
@@ -2762,17 +2960,21 @@ export default function NewSalesNoteModal({
               className={`py-2.5 px-4 sm:px-6 font-black text-xs sm:text-sm shadow-md gap-2 justify-center flex-1 sm:flex-none rounded-xl inline-flex items-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 isRestockMode
                   ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-900/20'
-                  : 'btn btn-primary shadow-cyan-900/20'
+                  : isQuoteMode
+                    ? 'bg-teal-600 hover:bg-teal-500 text-white shadow-teal-900/20'
+                    : 'btn btn-primary shadow-cyan-900/20'
               }`}
-              disabled={isSubmitting || (!isRestockMode && stockShortages.length > 0 && !allowPendingArrival)}
+              disabled={isSubmitting || (!isRestockMode && !isQuoteMode && stockShortages.length > 0 && !allowPendingArrival)}
             >
               <Save size={16} />
               <span>
                 {isSubmitting 
-                  ? (noteToEdit ? 'Actualizando...' : 'Enviando...') 
+                  ? (noteToEdit ? 'Actualizando...' : 'Guardando...') 
                   : isRestockMode
                     ? (noteToEdit ? 'Guardar Cambios en Reposición' : 'Enviar Pedido a Almacén')
-                    : (noteToEdit ? 'Guardar Cambios en Nota' : 'Confirmar y Despachar Nota')}
+                    : isQuoteMode
+                      ? (noteToEdit ? 'Guardar Cambios en Cotización' : 'Guardar Cotización / Proforma')
+                      : (noteToEdit ? 'Guardar Cambios en Nota' : 'Confirmar y Despachar Nota')}
               </span>
             </button>
           </div>

@@ -38,6 +38,7 @@ function getActiveRoleFallback(currentUser) {
 export default function SalesNotesTab({
   onOpenNewNote,
   onOpenNewRestock,
+  onOpenNewQuote,
   onOpenEditNote,
   onOpenPrintNote,
   onOpenCustomers,
@@ -123,6 +124,7 @@ export default function SalesNotesTab({
         onOpenEditNote={onOpenEditNote}
         onOpenNewNote={onOpenNewNote} 
         onOpenNewRestock={onOpenNewRestock}
+        onOpenNewQuote={onOpenNewQuote}
         onOpenAddPayment={onOpenAddPayment}
         onNavigateToContainers={onNavigateToContainers}
         onNavigateToWeekly={onNavigateToWeekly}
@@ -266,6 +268,7 @@ export default function SalesNotesTab({
                 <option value="TODAS">Todos los Estados</option>
                 <option value="PENDIENTE">Sólo Pendientes</option>
                 <option value="PAGADO">Sólo Pagadas</option>
+                <option value="COTIZACION">Sólo Cotizaciones</option>
                 <option value="ANULADO">Sólo Anuladas</option>
               </select>
             </div>

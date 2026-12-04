@@ -366,6 +366,11 @@ export default function App() {
                   setNewNoteInitialType('REPOSICION_TIENDA');
                   setIsNewNoteModalOpen(true);
                 }}
+                onOpenNewQuote={() => {
+                  setEditNoteData(null);
+                  setNewNoteInitialType('COTIZACION');
+                  setIsNewNoteModalOpen(true);
+                }}
                 onOpenEditNote={(note) => {
                   setEditNoteData(note);
                   setIsNewNoteModalOpen(true);
@@ -397,6 +402,11 @@ export default function App() {
                 onOpenNewRestock={() => {
                   setEditNoteData(null);
                   setNewNoteInitialType('REPOSICION_TIENDA');
+                  setIsNewNoteModalOpen(true);
+                }}
+                onOpenNewQuote={() => {
+                  setEditNoteData(null);
+                  setNewNoteInitialType('COTIZACION');
                   setIsNewNoteModalOpen(true);
                 }}
                 onOpenEditNote={(note) => {

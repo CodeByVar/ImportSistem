@@ -2,10 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Printer, 
-  Share2, 
   X, 
-  MapPin
+  MapPin,
+  Image as ImageIcon,
+  FileDown,
+  MessageSquare,
+  CheckCircle2,
+  Loader2
 } from 'lucide-react';
+import {
+  generateNotePngFile,
+  generateNotePdfFile,
+  triggerFileDownload
+} from '../utils/noteExport';
 
 export default function PrintSalesNoteModal({ 
   isOpen, 
@@ -15,6 +24,8 @@ export default function PrintSalesNoteModal({
   const [paperSize, setPaperSize] = useState('carta'); // 'carta' (Letter) or 'media-carta' (Half Letter)
   const [marginSize, setMarginSize] = useState('normal'); // 'normal', 'estrecho', 'compacto'
   const [scale, setScale] = useState(100); // 100, 90, 80
+  const [exportBusy, setExportBusy] = useState(''); // '' | 'png' | 'pdf'
+  const [shareFeedback, setShareFeedback] = useState('');
 
   useEffect(() => {
     if (isOpen && note) {
@@ -30,6 +41,7 @@ export default function PrintSalesNoteModal({
   if (!isOpen || !note) return null;
 
   const isRestock = note.note_type === 'REPOSICION_TIENDA' || String(note.note_code || '').startsWith('REP-');
+  const isQuote = !isRestock && (note.note_type === 'COTIZACION' || note.status === 'COTIZACION' || String(note.note_code || '').startsWith('COT-'));
 
   const computedTotalBoxes =
     note.total_boxes !== undefined && note.total_boxes !== null
@@ -38,6 +50,106 @@ export default function PrintSalesNoteModal({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const getWhatsAppPhoneUrl = (captionText = '') => {
+    const phone = (note.customer_phone || '').replace(/\D/g, '');
+    const cleanPhone = phone ? (phone.startsWith('591') ? phone : `591${phone}`) : '';
+    const q = captionText ? `?text=${encodeURIComponent(captionText)}` : '';
+    return cleanPhone ? `https://wa.me/${cleanPhone}${q}` : `https://wa.me/${q}`;
+  };
+
+  const showShareFeedback = (msg) => {
+    setShareFeedback(msg);
+    setTimeout(() => setShareFeedback(''), 5500);
+  };
+
+  const handleShareWhatsAppImage = async () => {
+    if (exportBusy) return;
+    setExportBusy('png');
+    try {
+      const { blob, file, filename } = await generateNotePngFile(note);
+      const docLabel = isRestock ? 'Guía de Reposición' : isQuote ? 'Cotización / Proforma' : 'Nota de Venta';
+      const shareText = `${docLabel} ${note.note_code} - ${note.customer_name || 'Importadora Rivero'}`;
+
+      // Móvil / PWA: compartir archivo PNG directo a WhatsApp
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${docLabel} ${note.note_code}`,
+            text: shareText
+          });
+          showShareFeedback('¡Imagen lista para enviar por WhatsApp!');
+          return;
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+        }
+      }
+
+      // Escritorio / Fallback: copiar imagen HD al portapapeles + descargar PNG + abrir chat WhatsApp
+      let copied = false;
+      if (navigator.clipboard && window.ClipboardItem) {
+        try {
+          await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+      }
+
+      triggerFileDownload(blob, filename);
+
+      if (note.customer_phone) {
+        window.open(getWhatsAppPhoneUrl(''), '_blank');
+      }
+
+      showShareFeedback(
+        copied
+          ? `¡Imagen copiada y descargada (${filename})! Presiona Ctrl+V en WhatsApp para enviarla al instante.`
+          : `¡Imagen descargada (${filename})! Adjúntala o arrástrala en el chat de WhatsApp.`
+      );
+    } catch (err) {
+      alert('No se pudo generar la imagen: ' + err.message);
+    } finally {
+      setExportBusy('');
+    }
+  };
+
+  const handleShareWhatsAppPdf = async () => {
+    if (exportBusy) return;
+    setExportBusy('pdf');
+    try {
+      const { blob, file, filename } = await generateNotePdfFile(note, paperSize);
+      const docLabel = isRestock ? 'Guía de Reposición' : isQuote ? 'Cotización / Proforma' : 'Nota de Venta';
+      const shareText = `${docLabel} ${note.note_code} - ${note.customer_name || 'Importadora Rivero'}`;
+
+      // Móvil / PWA: compartir PDF directo a WhatsApp
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${docLabel} ${note.note_code}`,
+            text: shareText
+          });
+          showShareFeedback('¡PDF listo para enviar por WhatsApp!');
+          return;
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+        }
+      }
+
+      // Escritorio: descargar PDF real y abrir chat de WhatsApp del cliente
+      triggerFileDownload(blob, filename);
+      if (note.customer_phone) {
+        window.open(getWhatsAppPhoneUrl(''), '_blank');
+      }
+      showShareFeedback(`¡PDF generado y descargado (${filename})! Arrástralo o adjúntalo en WhatsApp para enviarlo.`);
+    } catch (err) {
+      alert('No se pudo generar el PDF: ' + err.message);
+    } finally {
+      setExportBusy('');
+    }
   };
 
   const handleWhatsApp = () => {
@@ -69,6 +181,33 @@ ${restockItemsText}
 ${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Nota interna de traslado Almacén -> Tienda (Sin cobro)._`;
 
       window.open(`https://wa.me/?text=${encodeURIComponent(restockMsg)}`, '_blank');
+      return;
+    }
+
+    if (isQuote) {
+      const quoteItemsText = (note.items || []).map((it, idx) => {
+        const modeText = it.sale_mode === 'CAJA' ? `${it.boxes_count} cjs (${it.units_per_box} u/cj)` : `${it.quantity} unid`;
+        return `${idx + 1}. *${it.description}* (${it.sku}): ${modeText} x Bs ${Number(it.unit_price).toFixed(2)} = Bs ${Number(it.subtotal).toFixed(2)}`;
+      }).join('\n');
+
+      const quoteMsg = `*IMPORTADORA RIVERO*
+*COTIZACIÓN / PROFORMA: ${note.note_code}*
+---------------------------------------
+*Cliente:* ${note.customer_name}
+*Fecha:* ${note.date}
+*Válida hasta:* ${note.due_date || note.date}
+*Atendido por:* ${note.seller_name || 'VENTAS'}
+
+*DETALLE COTIZADO:*
+${quoteItemsText}
+
+---------------------------------------
+*TOTAL COTIZACIÓN:* Bs ${Number(note.total_amount).toFixed(2)}
+${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Cotización referencial. Confírmenos para proceder con su Nota de Venta y despacho._`;
+
+      const encoded = encodeURIComponent(quoteMsg);
+      const url = phone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+      window.open(url, '_blank');
       return;
     }
 
@@ -177,7 +316,9 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 m-0">
                 {isRestock
                   ? 'Guía interna de reposición Almacén → Tienda (Sin precios ni cobro)'
-                  : 'Ajusta tamaño de hoja, márgenes y envía por WhatsApp al cliente'}
+                  : isQuote
+                    ? 'Cotización / Proforma comercial — Envía en Imagen, PDF o texto por WhatsApp'
+                    : 'Ajusta tamaño de hoja, imprime o envía en Imagen / PDF por WhatsApp'}
               </p>
             </div>
           </div>
@@ -239,23 +380,59 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               </select>
             </div>
 
-            {/* Action Buttons */}
+            {/* Action Buttons: WhatsApp Imagen, WhatsApp PDF, WhatsApp Texto & Imprimir */}
+            <button 
+              type="button"
+              onClick={handleShareWhatsAppImage}
+              disabled={Boolean(exportBusy)}
+              className="btn btn-emerald"
+              style={{ fontSize: '0.76rem', padding: '7px 11px', gap: '5px', fontWeight: 800 }}
+              title="Generar imagen HD (PNG) y compartir / copiar para WhatsApp"
+            >
+              {exportBusy === 'png' ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
+              <span>WA Imagen</span>
+            </button>
+
+            <button 
+              type="button"
+              onClick={handleShareWhatsAppPdf}
+              disabled={Boolean(exportBusy)}
+              style={{
+                fontSize: '0.76rem',
+                padding: '7px 11px',
+                gap: '5px',
+                fontWeight: 800,
+                borderRadius: '10px',
+                background: '#dc2626',
+                color: '#ffffff',
+                border: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                cursor: exportBusy ? 'wait' : 'pointer',
+                opacity: exportBusy ? 0.65 : 1
+              }}
+              title="Generar PDF real y compartir / descargar para WhatsApp"
+            >
+              {exportBusy === 'pdf' ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}
+              <span>WA PDF</span>
+            </button>
+
             <button 
               type="button"
               onClick={handleWhatsApp}
-              className="btn btn-emerald"
-              style={{ fontSize: '0.78rem', padding: '7px 13px', gap: '6px' }}
-              title="Compartir por WhatsApp"
+              className="btn btn-secondary"
+              style={{ fontSize: '0.75rem', padding: '7px 10px', gap: '5px', color: '#059669', borderColor: 'rgba(16, 185, 129, 0.4)' }}
+              title="Enviar resumen en texto por WhatsApp"
             >
-              <Share2 size={14} />
-              <span>WhatsApp</span>
+              <MessageSquare size={14} />
+              <span>Texto</span>
             </button>
 
             <button 
               type="button"
               onClick={handlePrint}
               className="btn btn-primary"
-              style={{ fontSize: '0.78rem', padding: '7px 15px', gap: '6px', fontWeight: 800 }}
+              style={{ fontSize: '0.78rem', padding: '7px 14px', gap: '6px', fontWeight: 800 }}
             >
               <Printer size={14} />
               <span>Imprimir</span>
@@ -271,6 +448,14 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
             </button>
           </div>
         </div>
+
+        {/* Feedback Banner after Image / PDF generation */}
+        {shareFeedback && (
+          <div className="no-print px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-2">
+            <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{shareFeedback}</span>
+          </div>
+        )}
 
         {/* Printable Sheet Viewport */}
         <div className="print-scroll-viewport" style={{ 
@@ -297,7 +482,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               gap: '16px',
               paddingBottom: '12px',
               marginBottom: '14px',
-              borderBottom: '3px solid #FF8C00'
+              borderBottom: `3px solid ${isRestock ? '#4f46e5' : isQuote ? '#0f766e' : '#FF8C00'}`
             }}>
               {/* Left: Original Logo + Subtítulo comercial */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -358,21 +543,21 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               {/* Right: Document Code Box (Crisp High-Contrast) */}
               <div style={{
                 textAlign: 'right',
-                background: isRestock ? '#eef2ff' : '#fff7ed',
-                border: `1.5px solid ${isRestock ? '#6366f1' : '#FF8C00'}`,
+                background: isRestock ? '#eef2ff' : isQuote ? '#f0fdfa' : '#fff7ed',
+                border: `1.5px solid ${isRestock ? '#6366f1' : isQuote ? '#0f766e' : '#FF8C00'}`,
                 borderRadius: '10px',
                 padding: '8px 14px',
-                minWidth: '185px'
+                minWidth: '195px'
               }}>
                 <div style={{
                   fontSize: '0.66rem',
                   fontWeight: 800,
                   textTransform: 'uppercase',
                   letterSpacing: '0.07em',
-                  color: isRestock ? '#4338ca' : '#c2410c',
+                  color: isRestock ? '#4338ca' : isQuote ? '#115e59' : '#c2410c',
                   marginBottom: '2px'
                 }}>
-                  {isRestock ? 'GUÍA DE REPOSICIÓN A TIENDA' : 'NOTA DE DESPACHO & VENTA'}
+                  {isRestock ? 'GUÍA DE REPOSICIÓN A TIENDA' : isQuote ? 'COTIZACIÓN / PROFORMA' : 'NOTA DE DESPACHO & VENTA'}
                 </div>
                 <div style={{
                   fontSize: '1.45rem',
@@ -459,7 +644,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                       {note.customer_address || 'Cochabamba'}
                     </td>
                     <td style={{ padding: '6px 10px', fontWeight: 800, background: '#f1f5f9', color: '#334155', fontSize: '0.72rem' }}>
-                      F. LÍMITE PAGO:
+                      {isQuote ? 'VÁLIDA HASTA:' : 'F. LÍMITE PAGO:'}
                     </td>
                     <td style={{ padding: '6px 10px', fontWeight: 800, color: '#0f172a', fontFamily: 'monospace', background: '#ffffff' }}>
                       {note.due_date || note.date}
@@ -577,15 +762,15 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     </td>
                   </tr>
                 ) : (
-                  /* Totales comerciales para Nota de Venta */
+                  /* Totales comerciales para Nota de Venta o Cotización */
                   <tr style={{ background: '#f1f5f9', borderTop: '2px solid #0f172a', fontWeight: 800 }}>
                     <td style={{ padding: '7px 5px', textAlign: 'center', fontSize: '0.92rem', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>
                       {computedTotalBoxes}
                     </td>
                     <td colSpan="5" style={{ padding: '7px 10px', textAlign: 'right', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#334155' }}>
-                      TOTAL CAJAS / TOTAL PEDIDO:
+                      {isQuote ? 'TOTAL CAJAS / TOTAL COTIZACIÓN:' : 'TOTAL CAJAS / TOTAL PEDIDO:'}
                     </td>
-                    <td style={{ padding: '7px 8px', textAlign: 'right', fontSize: '0.95rem', fontWeight: 900, fontFamily: 'monospace', color: '#0f172a', borderRight: '1px solid #cbd5e1' }}>
+                    <td style={{ padding: '7px 8px', textAlign: 'right', fontSize: '0.95rem', fontWeight: 900, fontFamily: 'monospace', color: isQuote ? '#0f766e' : '#0f172a', borderRight: '1px solid #cbd5e1' }}>
                       Bs {formatBs(note.total_amount)}
                     </td>
                     <td style={{ background: '#e2e8f0' }}></td>
@@ -625,6 +810,58 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                   borderColor: note.status === 'RECIBIDO' ? '#86efac' : '#a5b4fc'
                 }}>
                   ESTADO: {note.status === 'RECIBIDO' ? 'RECIBIDO EN TIENDA' : 'EN CURSO (POR DESPACHAR)'}
+                </div>
+              </div>
+            ) : isQuote ? (
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: '1.4fr 1fr',
+                gap: '12px',
+                border: '1.5px solid #99f6e4',
+                borderRadius: '8px',
+                padding: '12px 14px',
+                background: '#f0fdfa'
+              }}>
+                <div style={{ fontSize: '0.75rem', color: '#334155', lineHeight: 1.55 }}>
+                  <div style={{ fontWeight: 800, color: '#0f766e', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '4px' }}>
+                    CONDICIONES DE LA COTIZACIÓN:
+                  </div>
+                  <div><strong>ATENDIDO POR:</strong> {note.seller_name || 'VENTAS'}</div>
+                  <div><strong>VALIDEZ REFERENCIAL:</strong> Hasta {note.due_date || note.date}</div>
+                  {note.notes && <div><strong>OBSERVACIONES:</strong> {note.notes}</div>}
+                  <div style={{ marginTop: '6px', fontSize: '0.70rem', color: '#64748b', fontStyle: 'italic' }}>
+                    Cotización referencial — No constituye reserva de inventario ni deuda hasta que el cliente confirme su pedido.
+                  </div>
+                </div>
+
+                <div style={{
+                  background: '#ffffff',
+                  border: '1.5px solid #0f766e',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}>
+                  <span style={{ fontSize: '0.70rem', fontWeight: 800, color: '#115e59', letterSpacing: '0.05em' }}>
+                    TOTAL COTIZACIÓN / PROFORMA
+                  </span>
+                  <span style={{ fontSize: '1.45rem', fontWeight: 900, fontFamily: 'monospace', color: '#0f172a' }}>
+                    Bs {formatBs(note.total_amount)}
+                  </span>
+                  <div style={{
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    background: '#ccfbf1',
+                    color: '#115e59',
+                    fontSize: '0.70rem',
+                    fontWeight: 900,
+                    letterSpacing: '0.05em'
+                  }}>
+                    EN ESPERA DE CONFIRMACIÓN
+                  </div>
                 </div>
               </div>
             ) : (
