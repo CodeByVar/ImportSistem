@@ -300,15 +300,22 @@ function getActiveSessionUserRole() {
   return 'VENTAS';
 }
 
+function getLocalDateIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export default function NewSalesNoteModal({ 
   isOpen, 
   onClose, 
   onNoteCreated, 
   onNoteUpdated,
   onOpenPrintNote,
+  onOpenExistingNote,
   onStockQuickAdded,
   noteToEdit = null,
   initialNoteType = 'VENTA',
+  defaultDate = '',
   products = [] 
 }) {
   const [customers, setCustomers] = useState([]);
@@ -331,8 +338,8 @@ export default function NewSalesNoteModal({
   const [newCustomerLocationUrl, setNewCustomerLocationUrl] = useState('');
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
 
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [dueDate, setDueDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getLocalDateIso());
+  const [dueDate, setDueDate] = useState(() => getLocalDateIso());
   const [sellerName, setSellerName] = useState(() => getActiveSessionUserName());
   const [deliveryType, setDeliveryType] = useState('A su tienda');
   const [destination, setDestination] = useState('');
@@ -390,8 +397,8 @@ export default function NewSalesNoteModal({
           address: noteToEdit.customer_address || (editingRestock ? 'TIENDA CENTRAL' : ''),
           store_location_url: noteToEdit.delivery_location_url
         });
-        setDate(noteToEdit.date || new Date().toISOString().split('T')[0]);
-        setDueDate(noteToEdit.due_date || noteToEdit.date || new Date().toISOString().split('T')[0]);
+        setDate(noteToEdit.date || getLocalDateIso());
+        setDueDate(noteToEdit.due_date || noteToEdit.date || getLocalDateIso());
         setSellerName(noteToEdit.seller_name || 'DANIEL');
         setDeliveryType(noteToEdit.delivery_type || 'A su tienda');
         setDestination(noteToEdit.delivery_destination || noteToEdit.customer_address || '');
@@ -504,8 +511,9 @@ export default function NewSalesNoteModal({
         setNewCustomerPhone('');
         setNewCustomerAddress('');
         setNewCustomerLocationUrl('');
-        setDate(new Date().toISOString().split('T')[0]);
-        setDueDate(new Date().toISOString().split('T')[0]);
+        const initialIso = defaultDate || getLocalDateIso();
+        setDate(initialIso);
+        setDueDate(initialIso);
         const activeCreator = getActiveSessionUserName();
         setSellerName(activeCreator);
         setDeliveryType(startAsRestock ? 'Reposición a Tienda' : 'A su tienda');
@@ -543,7 +551,7 @@ export default function NewSalesNoteModal({
             amount_cash: '',
             amount_qr: '',
             qr_account: 'CUENTA JAIME',
-            payment_date: new Date().toISOString().split('T')[0],
+            payment_date: defaultDate || getLocalDateIso(),
             registered_by: activeCreator
           }
         ]);
@@ -558,7 +566,7 @@ export default function NewSalesNoteModal({
         })
         .catch(err => console.error('Error fetching customers:', err));
     }
-  }, [isOpen, noteToEdit, initialNoteType]);
+  }, [isOpen, noteToEdit, initialNoteType, defaultDate]);
 
   // Filter customers for Step 1
   const filteredCustomers = useMemo(() => {
@@ -1153,6 +1161,15 @@ export default function NewSalesNoteModal({
       }).then(r => r.json());
 
       if (!res.success) {
+        if (res.code === 'DAILY_RESTOCK_EXISTS' && res.existingNoteId && onOpenExistingNote) {
+          const openExisting = window.confirm(
+            `${res.error}\n\n¿Deseas abrir ${res.existingCode || 'la reposición de hoy'} ahora para editarla o agregar productos?`
+          );
+          if (openExisting) {
+            onOpenExistingNote(res.existingNoteId);
+            return;
+          }
+        }
         throw new Error(res.error || 'Error al emitir la nota de venta.');
       }
 

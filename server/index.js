@@ -3191,11 +3191,38 @@ app.post('/api/sales-notes', (req, res) => {
       if (match) finalCustId = match.id;
     }
 
-    // Generar código de nota único: REP-001 (Reposición), COT-001 (Cotización) o IR42EG (Venta)
+    const localTodayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const resolvedNoteDate = date || localTodayIso;
+
+    // Generar código de nota único: REP-001 (Reposición - SOLO 1 POR DÍA), COT-001 (Cotización) o IR42EG (Venta)
     let noteCode;
     if (isRestock) {
-      const restockSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE note_type = 'REPOSICION_TIENDA'").get().c || 0) + 1;
+      const existingDailyRestock = db.prepare(`
+        SELECT id, note_code, status, delivery_status
+        FROM sales_notes
+        WHERE date = ?
+          AND COALESCE(note_type, 'VENTA') = 'REPOSICION_TIENDA'
+          AND COALESCE(status, '') != 'ANULADO'
+        ORDER BY id ASC
+        LIMIT 1
+      `).get(resolvedNoteDate);
+
+      if (existingDailyRestock) {
+        const err = new Error(
+          `Ya existe la Reposición a Tienda para el ${resolvedNoteDate} (${existingDailyRestock.note_code}). Solo se permite 1 nota de reposición por día; ábrela para editar o agregar productos.`
+        );
+        err.code = 'DAILY_RESTOCK_EXISTS';
+        err.existingNoteId = existingDailyRestock.id;
+        err.existingCode = existingDailyRestock.note_code;
+        throw err;
+      }
+
+      let restockSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE note_type = 'REPOSICION_TIENDA' OR note_code LIKE 'REP-%'").get().c || 0) + 1;
       noteCode = `REP-${String(restockSeq).padStart(3, '0')}`;
+      while (db.prepare('SELECT id FROM sales_notes WHERE note_code = ?').get(noteCode)) {
+        restockSeq++;
+        noteCode = `REP-${String(restockSeq).padStart(3, '0')}`;
+      }
     } else if (isQuote) {
       let quoteSeq = (db.prepare("SELECT count(*) as c FROM sales_notes WHERE note_type = 'COTIZACION' OR note_code LIKE 'COT-%'").get().c || 0) + 1;
       noteCode = `COT-${String(quoteSeq).padStart(3, '0')}`;
@@ -3278,8 +3305,8 @@ app.post('/api/sales-notes', (req, res) => {
       effectiveCustomerName.trim().toUpperCase(),
       isRestock ? '' : (customer_phone || ''),
       isRestock ? 'TIENDA CENTRAL' : (customer_address || ''),
-      date || new Date().toISOString().split('T')[0],
-      due_date || date || new Date().toISOString().split('T')[0],
+      resolvedNoteDate,
+      due_date || resolvedNoteDate,
       seller_name || req.user?.name || 'DANIEL',
       isRestock ? 'Reposición a Tienda' : (delivery_type || 'A su tienda'),
       isRestock ? (delivery_destination || 'TIENDA CENTRAL') : (delivery_destination || ''),
@@ -3414,12 +3441,15 @@ app.post('/api/sales-notes', (req, res) => {
 
     // Auto-registrar en Orden del Día SOLO para Ventas y Reposiciones (las Cotizaciones quedan en su panel hasta confirmarse)
     if (!isQuote) {
-      const noteDate = date || new Date().toISOString().split('T')[0];
+      const noteDate = resolvedNoteDate;
       const dayOfWeekIdx = new Date(noteDate + 'T12:00:00Z').getDay();
       const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
       const noteDayName = dayNames[dayOfWeekIdx] || 'LUNES';
 
-      const maxRn = (db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(noteDate)?.max_rn || 0) + 1;
+      // La Reposición a Tienda siempre va primero (row_num = 0) en Orden del Día
+      const assignedRowNum = isRestock
+        ? 0
+        : ((db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(noteDate)?.max_rn || 0) + 1);
 
       db.prepare(`
         INSERT INTO daily_dispatch_orders (
@@ -3431,7 +3461,7 @@ app.post('/api/sales-notes', (req, res) => {
         noteDate,
         noteDayName,
         (seller_name || req.user?.name || 'ENCARGADO').toUpperCase(),
-        maxRn,
+        assignedRowNum,
         effectiveCustomerName.trim().toUpperCase(),
         noteId,
         noteCode,
@@ -3477,7 +3507,13 @@ app.post('/api/sales-notes', (req, res) => {
     });
   } catch (err) {
     console.error('Error creating sales note:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(err.code === 'DAILY_RESTOCK_EXISTS' ? 409 : 500).json({
+      success: false,
+      code: err.code || undefined,
+      existingNoteId: err.existingNoteId || undefined,
+      existingCode: err.existingCode || undefined,
+      error: err.message
+    });
   }
 });
 
@@ -4534,6 +4570,20 @@ app.post('/api/trash/sales-notes/:id/restore', requireRoles('SUPER_ADMIN', 'ADMI
 
     const isRestock = note.note_type === 'REPOSICION_TIENDA' || String(note.note_code || '').startsWith('REP-');
     const isQuote = note.note_type === 'COTIZACION' || String(note.note_code || '').startsWith('COT-');
+
+    if (isRestock) {
+      const existingSameDay = db.prepare(`
+        SELECT id, note_code FROM sales_notes
+        WHERE date = ? AND id != ?
+          AND COALESCE(note_type, 'VENTA') = 'REPOSICION_TIENDA'
+          AND COALESCE(status, '') != 'ANULADO'
+        LIMIT 1
+      `).get(note.date, note.id);
+      if (existingSameDay) {
+        throw new Error(`Ya existe otra Reposición a Tienda activa para el ${note.date} (${existingSameDay.note_code}). Solo se permite 1 reposición por día.`);
+      }
+    }
+
     const restoredStatus = isRestock
       ? 'EN_CURSO'
       : isQuote
@@ -4591,6 +4641,57 @@ app.get('/api/daily-orders', (req, res) => {
       return res.status(400).json({ success: false, error: 'Fecha requerida' });
     }
 
+    // Garantía sí o sí: si existe una Reposición a Tienda activa para esta fecha, asegurar que aparezca en daily_dispatch_orders
+    const dailyRestockNote = db.prepare(`
+      SELECT id, note_code, customer_name, seller_name, date, status, delivery_status,
+             total_boxes, total_units, notes, delivery_destination, restock_confirmed_by
+      FROM sales_notes
+      WHERE date = ?
+        AND (COALESCE(note_type, 'VENTA') = 'REPOSICION_TIENDA' OR note_code LIKE 'REP-%')
+        AND COALESCE(status, '') != 'ANULADO'
+      ORDER BY id ASC
+      LIMIT 1
+    `).get(date) || null;
+
+    if (dailyRestockNote) {
+      const existingDailyRow = db.prepare(`
+        SELECT id, status FROM daily_dispatch_orders
+        WHERE sales_note_id = ? AND date = ?
+        LIMIT 1
+      `).get(dailyRestockNote.id, date);
+
+      const expectedStatus = (dailyRestockNote.status === 'RECIBIDO' || dailyRestockNote.delivery_status === 'ENTREGADO')
+        ? 'ENTREGADO'
+        : 'EN PREPARACIÓN';
+
+      if (!existingDailyRow) {
+        const dayOfWeekIdx = new Date(date + 'T12:00:00Z').getDay();
+        const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+        db.prepare(`
+          INSERT INTO daily_dispatch_orders (
+            date, day_name, supervisor, row_num, activity_or_customer,
+            sales_note_id, sales_note_code, morning_shift, afternoon_shift,
+            status, observations, extra_observations, pending_tasks
+          ) VALUES (?, ?, ?, 0, ?, ?, ?, 1, 0, ?, ?, '', '')
+        `).run(
+          date,
+          dayNames[dayOfWeekIdx] || 'LUNES',
+          (dailyRestockNote.seller_name || 'TIENDA').toUpperCase(),
+          dailyRestockNote.customer_name || 'REPOSICIÓN TIENDA CENTRAL',
+          dailyRestockNote.id,
+          dailyRestockNote.note_code,
+          expectedStatus,
+          (dailyRestockNote.notes || '').trim()
+        );
+      } else if (existingDailyRow.status === 'CANCELADO') {
+        db.prepare(`
+          UPDATE daily_dispatch_orders
+          SET status = ?, row_num = 0, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).run(expectedStatus, existingDailyRow.id);
+      }
+    }
+
     const orders = db.prepare(`
       SELECT 
         ddo.*,
@@ -4615,7 +4716,10 @@ app.get('/api/daily-orders', (req, res) => {
       WHERE ddo.date = ?
         AND COALESCE(ddo.status, '') != 'CANCELADO'
         AND COALESCE(sn.status, '') != 'ANULADO'
-      ORDER BY ddo.row_num ASC, ddo.id ASC
+      ORDER BY
+        CASE WHEN COALESCE(sn.note_type, 'VENTA') = 'REPOSICION_TIENDA' OR COALESCE(ddo.sales_note_code, '') LIKE 'REP-%' THEN 0 ELSE 1 END ASC,
+        ddo.row_num ASC,
+        ddo.id ASC
     `).all(date);
 
     const sideItems = db.prepare(`
@@ -4711,7 +4815,8 @@ app.get('/api/daily-orders', (req, res) => {
         dateSalesNotes,
         truckReservations,
         preReservaSalesNotes,
-        activeQuotations
+        activeQuotations,
+        dailyRestockNote
       }
     });
   } catch (err) {

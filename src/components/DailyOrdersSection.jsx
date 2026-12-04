@@ -479,6 +479,7 @@ export default function DailyOrdersSection({
   const [truckReservations, setTruckReservations] = useState([]);
   const [preReservaSalesNotes, setPreReservaSalesNotes] = useState([]);
   const [activeQuotations, setActiveQuotations] = useState([]);
+  const [dailyRestockNote, setDailyRestockNote] = useState(null);
   const [convertingQuoteId, setConvertingQuoteId] = useState(null);
   const [customersList, setCustomersList] = useState([]);
   const [recentSalesNotes, setRecentSalesNotes] = useState([]);
@@ -617,6 +618,7 @@ export default function DailyOrdersSection({
         setTruckReservations(res.data.truckReservations || []);
         setPreReservaSalesNotes(res.data.preReservaSalesNotes || []);
         setActiveQuotations(res.data.activeQuotations || []);
+        setDailyRestockNote(res.data.dailyRestockNote || null);
       } else {
         throw new Error(res.error || 'Error al cargar orden del día');
       }
@@ -932,8 +934,28 @@ export default function DailyOrdersSection({
           return meta.isQuickStoreSale || meta.isRestock || meta.isSentFromStoreToWarehouse;
         }
         return true;
+      })
+      .sort((a, b) => {
+        // La Reposición a Tienda del día siempre aparece fija primero (Fila #1)
+        if (a.meta.isRestock && !b.meta.isRestock) return -1;
+        if (!a.meta.isRestock && b.meta.isRestock) return 1;
+        return a.realIndex - b.realIndex;
       });
   }, [rows, orderBoardTab, classifyOrderRow]);
+
+  // Nota única de Reposición a Tienda del día activo (solo 1 por día)
+  const todayRestockRow = useMemo(() => {
+    return rows.find(r => classifyOrderRow(r).isRestock) || null;
+  }, [rows, classifyOrderRow]);
+
+  const activeDayRestockId = todayRestockRow?.sales_note_id || dailyRestockNote?.id || null;
+  const activeDayRestockCode = todayRestockRow?.sales_note_code || dailyRestockNote?.note_code || '';
+  const isTodayRestockDone = Boolean(
+    todayRestockRow?.status === 'ENTREGADO' ||
+    todayRestockRow?.note_status === 'RECIBIDO' ||
+    dailyRestockNote?.status === 'RECIBIDO' ||
+    dailyRestockNote?.delivery_status === 'ENTREGADO'
+  );
 
   // Agrupar pre-reservas por camión / contenedor y luego por cliente
   const truckGroups = useMemo(() => {
@@ -1094,17 +1116,37 @@ export default function DailyOrdersSection({
 
           {onOpenNewRestock && (
             <button
-              onClick={onOpenNewRestock}
-              className="py-1.5 sm:py-2 px-3 sm:px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md shadow-indigo-900/25 flex-1 sm:flex-none cursor-pointer"
-              title="Pedir mercadería del almacén para llevar a la tienda (sin cobro, editable en curso)"
+              onClick={() => {
+                if (activeDayRestockId) {
+                  handleOpenSalesNote(activeDayRestockId);
+                } else {
+                  onOpenNewRestock(activeDay.dateIso);
+                }
+              }}
+              className={`py-1.5 sm:py-2 px-3 sm:px-3.5 rounded-xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md flex-1 sm:flex-none cursor-pointer ${
+                activeDayRestockId
+                  ? (isTodayRestockDone
+                    ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-900/20'
+                    : 'bg-indigo-700 hover:bg-indigo-600 shadow-indigo-900/25')
+                  : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-900/25'
+              }`}
+              title={
+                activeDayRestockId
+                  ? `Ya existe la reposición única de este día (${activeDayRestockCode}). Haz clic para abrirla y editarla.`
+                  : 'Crear la nota única de Reposición a Tienda de este día (1 por día)'
+              }
             >
               <Store size={14} />
-              <span>Reposición Tienda</span>
+              <span>
+                {activeDayRestockId
+                  ? (isTodayRestockDone ? `Reposición ${activeDayRestockCode} ✓` : `Editar Reposición (${activeDayRestockCode})`)
+                  : 'Reposición Tienda (0/1)'}
+              </span>
             </button>
           )}
 
           <button
-            onClick={onOpenNewNote}
+            onClick={() => onOpenNewNote && onOpenNewNote(activeDay.dateIso)}
             className="btn btn-primary text-xs py-1.5 sm:py-2 px-3 sm:px-4 gap-1.5 font-bold shadow-md shadow-cyan-900/30 flex-1 sm:flex-none justify-center"
             title="Crear nueva nota de venta"
           >
@@ -1276,6 +1318,36 @@ export default function DailyOrdersSection({
         </div>
       </div>
 
+      {/* Aviso permanente de Reposición a Tienda del Día (Solo 1 nota por día — siempre visible) */}
+      {!isLoading && !activeDayRestockId && onOpenNewRestock && (
+        <div className="mb-3.5 px-3.5 py-2.5 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/35 border border-indigo-300/80 dark:border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <Store size={16} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-indigo-950 dark:text-indigo-200 flex items-center gap-2 flex-wrap">
+                <span>REPOSICIÓN A TIENDA DEL DÍA ({activeDay.dateFull})</span>
+                <span className="px-1.5 py-0.5 rounded bg-indigo-200/80 dark:bg-indigo-500/30 text-indigo-900 dark:text-indigo-200 text-[10px] font-black">
+                  0 / 1 POR DÍA
+                </span>
+              </div>
+              <div className="text-[11px] text-indigo-800/85 dark:text-indigo-300/85">
+                Aún no se creó la reposición de hoy. Solo se permite 1 nota de reposición por día y aparecerá fija como Fila #1.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenNewRestock(activeDay.dateIso)}
+            className="py-1.5 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+          >
+            <Plus size={14} />
+            <span>Crear Reposición del Día</span>
+          </button>
+        </div>
+      )}
+
       {errorMsg && (
         <div style={{
           background: 'rgba(244, 63, 94, 0.12)',
@@ -1352,6 +1424,25 @@ export default function DailyOrdersSection({
 
                     {/* Actividad o Cliente */}
                     <td>
+                      {meta.isRestock && (
+                        <div style={{ marginBottom: '4px' }}>
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            fontSize: '0.66rem',
+                            fontWeight: 900,
+                            background: 'rgba(79, 70, 229, 0.14)',
+                            color: '#3730a3',
+                            border: '1px solid rgba(79, 70, 229, 0.4)'
+                          }}>
+                            <Store size={11} />
+                            <span>REPOSICIÓN TIENDA DEL DÍA (1/1)</span>
+                          </span>
+                        </div>
+                      )}
                       {meta.isSentFromStoreToWarehouse && (
                         <div style={{ marginBottom: '4px' }}>
                           <span style={{
@@ -1677,9 +1768,37 @@ export default function DailyOrdersSection({
                     {/* ESTADO DE CUENTA / TAREAS */}
                     <td>
                       {(() => {
-                        const acc = getAccountStatus(row);
+                        const acc = meta.isRestock ? null : getAccountStatus(row);
                         return (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            {meta.isRestock && (
+                              <div
+                                onClick={() => row.sales_note_id && handleOpenSalesNote(row.sales_note_id)}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '6px',
+                                  padding: '5px 10px',
+                                  borderRadius: '8px',
+                                  background: isRowDelivered ? '#ffffff' : '#eef2ff',
+                                  border: `1.5px solid ${isRowDelivered ? '#16a34a' : '#6366f1'}`,
+                                  color: isRowDelivered ? '#14532d' : '#312e81',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                                title="Toca para abrir y editar los productos de la reposición del día"
+                              >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                  <Store size={13} />
+                                  <span>{isRowDelivered ? 'EN TIENDA (SIN COBRO)' : 'REPOSICIÓN EN CURSO'}</span>
+                                </span>
+                                <span style={{ fontFamily: 'monospace', fontWeight: 900 }}>
+                                  {row.note_total_boxes || 0} cj
+                                </span>
+                              </div>
+                            )}
                             {acc && (
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <div 

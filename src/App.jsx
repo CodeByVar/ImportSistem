@@ -73,7 +73,8 @@ export default function App() {
 
   // Sales Notes states
   const [isNewNoteModalOpen, setIsNewNoteModalOpen] = useState(false);
-  const [newNoteInitialType, setNewNoteInitialType] = useState('VENTA'); // 'VENTA' | 'REPOSICION_TIENDA'
+  const [newNoteInitialType, setNewNoteInitialType] = useState('VENTA'); // 'VENTA' | 'REPOSICION_TIENDA' | 'COTIZACION'
+  const [newNoteDefaultDate, setNewNoteDefaultDate] = useState('');
   const [isPrintNoteModalOpen, setIsPrintNoteModalOpen] = useState(false);
   const [printNoteData, setPrintNoteData] = useState(null);
   const [isCustomersModalOpen, setIsCustomersModalOpen] = useState(false);
@@ -356,19 +357,22 @@ export default function App() {
                 movements={movements}
                 containers={containers}
                 onOpenNewMovement={handleOpenNewMovement}
-                onOpenNewNote={() => {
+                onOpenNewNote={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('VENTA');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
-                onOpenNewRestock={() => {
+                onOpenNewRestock={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('REPOSICION_TIENDA');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
-                onOpenNewQuote={() => {
+                onOpenNewQuote={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('COTIZACION');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
                 onOpenEditNote={(note) => {
@@ -394,19 +398,22 @@ export default function App() {
 
             {activeTab === 'notes' && (
               <SalesNotesTab 
-                onOpenNewNote={() => {
+                onOpenNewNote={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('VENTA');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
-                onOpenNewRestock={() => {
+                onOpenNewRestock={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('REPOSICION_TIENDA');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
-                onOpenNewQuote={() => {
+                onOpenNewQuote={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('COTIZACION');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
                 onOpenEditNote={(note) => {
@@ -576,9 +583,22 @@ export default function App() {
           setIsNewNoteModalOpen(false);
           setEditNoteData(null);
           setNewNoteInitialType('VENTA');
+          setNewNoteDefaultDate('');
         }}
         noteToEdit={editNoteData}
         initialNoteType={newNoteInitialType}
+        defaultDate={newNoteDefaultDate}
+        onOpenExistingNote={async (existingId) => {
+          try {
+            const r = await fetch(`/api/sales-notes/${existingId}`).then(res => res.json());
+            if (r.success && r.data) {
+              setEditNoteData(r.data);
+              setIsNewNoteModalOpen(true);
+            }
+          } catch (e) {
+            console.error('Error abriendo reposición existente:', e);
+          }
+        }}
         products={products}
         onStockQuickAdded={() => {
           fetchData();
