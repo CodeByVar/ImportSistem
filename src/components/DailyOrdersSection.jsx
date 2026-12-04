@@ -763,6 +763,7 @@ export default function DailyOrdersSection({
     const newRowNum = rows.length + 1;
     const itemsDesc = client.items.map(it => `${it.reserved_boxes} cj ${it.product_code}`).join(', ');
     const truckDesc = truck.transportType === 'TERRESTRE' ? 'Camión' : 'Embarque';
+    const contactSuffix = client.customerPhone ? ` | Tel: ${client.customerPhone}` : (truck.truckPlate ? ` | Placa: ${truck.truckPlate}` : '');
 
     setRows(prev => [
       ...prev,
@@ -774,8 +775,8 @@ export default function DailyOrdersSection({
         morning_shift: 1,
         afternoon_shift: 0,
         status: 'IMPRESO',
-        observations: `Pre-reserva ${truckDesc} ${truck.trackingNumber}: ${itemsDesc}`,
-        extra_observations: client.customerPhone ? `Tel: ${client.customerPhone}` : (truck.truckPlate ? `Placa: ${truck.truckPlate}` : ''),
+        observations: `Pre-reserva ${truckDesc} ${truck.trackingNumber}: ${itemsDesc}${contactSuffix}`,
+        extra_observations: '',
         pending_tasks: 'Coordinar entrega de pre-reserva de camión'
       }
     ]);
@@ -1082,7 +1083,7 @@ export default function DailyOrdersSection({
         border: '1px solid var(--border-glass)',
         marginBottom: '20px'
       }}>
-        <table className="data-table" style={{ fontSize: '0.82rem', width: '100%', minWidth: '1100px' }}>
+        <table className="data-table" style={{ fontSize: '0.82rem', width: '100%', minWidth: '920px' }}>
           <thead>
             <tr>
               <th style={{ width: '45px', textAlign: 'center' }}>N°</th>
@@ -1094,8 +1095,7 @@ export default function DailyOrdersSection({
                 HORARIO TARDE
               </th>
               <th style={{ width: '130px', textAlign: 'center' }}>ESTADO</th>
-              <th style={{ minWidth: '180px' }}>OBSERVACIONES</th>
-              <th style={{ minWidth: '180px', color: 'var(--cyan-primary)' }}>OBSERVACIONES EXTRA</th>
+              <th style={{ minWidth: '210px' }}>OBSERVACIONES</th>
               <th style={{ minWidth: '190px' }}>ESTADO DE CUENTA / TAREAS</th>
               <th style={{ width: '60px', textAlign: 'center' }}>ACCIONES</th>
             </tr>
@@ -1103,13 +1103,13 @@ export default function DailyOrdersSection({
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan="9" style={{ textAlign: 'center', padding: '50px', color: 'var(--text-muted)' }}>
+                <td colSpan="8" style={{ textAlign: 'center', padding: '50px', color: 'var(--text-muted)' }}>
                   Cargando la orden del día para {activeDay.dateFull}...
                 </td>
               </tr>
             ) : visibleRowsWithIndex.length === 0 ? (
               <tr>
-                <td colSpan="9" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                <td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                   <ClipboardList size={30} style={{ margin: '0 auto 8px', opacity: 0.6 }} />
                   <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>
                     {orderBoardTab === 'TIENDA'
@@ -1395,23 +1395,6 @@ export default function DailyOrdersSection({
                         placeholder="Observación de entrega..."
                         onChange={e => handleRowChange(index, 'observations', e.target.value)}
                         style={{ padding: '6px 10px', fontSize: '0.8rem' }}
-                      />
-                    </td>
-
-                    {/* Observaciones Extra (Highlighted with subtle cyan font like Google Sheets) */}
-                    <td>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={row.extra_observations || ''}
-                        placeholder="Descontar extra, flete..."
-                        onChange={e => handleRowChange(index, 'extra_observations', e.target.value)}
-                        style={{
-                          padding: '6px 10px',
-                          fontSize: '0.8rem',
-                          color: 'var(--cyan-primary)',
-                          fontWeight: 600
-                        }}
                       />
                     </td>
 
@@ -1835,13 +1818,6 @@ export default function DailyOrdersSection({
                     placeholder="Observación de entrega (Ej. Mercado La Pampa)..."
                     value={row.observations || ''}
                     onChange={e => handleRowChange(index, 'observations', e.target.value)}
-                  />
-                  <input
-                    type="text"
-                    className="form-input text-xs py-1 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/40 text-cyan-700 dark:text-cyan-300 font-semibold placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full"
-                    placeholder="Extra: Descontar flete, detalle cobro..."
-                    value={row.extra_observations || ''}
-                    onChange={e => handleRowChange(index, 'extra_observations', e.target.value)}
                   />
                   <input
                     type="text"
