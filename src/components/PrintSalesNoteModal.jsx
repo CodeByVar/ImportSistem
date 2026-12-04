@@ -8,7 +8,9 @@ import {
   FileDown,
   MessageSquare,
   CheckCircle2,
-  Loader2
+  Loader2,
+  Phone,
+  ExternalLink
 } from 'lucide-react';
 import {
   generateNotePngFile,
@@ -26,10 +28,15 @@ export default function PrintSalesNoteModal({
   const [scale, setScale] = useState(100); // 100, 90, 80
   const [exportBusy, setExportBusy] = useState(''); // '' | 'png' | 'pdf'
   const [shareFeedback, setShareFeedback] = useState('');
+  const [lastWaUrl, setLastWaUrl] = useState('');
+  const [waPhone, setWaPhone] = useState('');
 
   useEffect(() => {
     if (isOpen && note) {
       document.body.classList.add('printing-sale-note');
+      setWaPhone((note.customer_phone || '').trim());
+      setShareFeedback('');
+      setLastWaUrl('');
       return () => {
         document.body.classList.remove('printing-sale-note');
       };
@@ -52,42 +59,55 @@ export default function PrintSalesNoteModal({
     window.print();
   };
 
-  const getWhatsAppPhoneUrl = (captionText = '') => {
-    const phone = (note.customer_phone || '').replace(/\D/g, '');
-    const cleanPhone = phone ? (phone.startsWith('591') ? phone : `591${phone}`) : '';
-    const q = captionText ? `?text=${encodeURIComponent(captionText)}` : '';
-    return cleanPhone ? `https://wa.me/${cleanPhone}${q}` : `https://wa.me/${q}`;
+  const getWhatsAppDirectUrl = (captionText = '') => {
+    const digits = (waPhone || '').replace(/\D/g, '');
+    const cleanPhone = digits ? (digits.startsWith('591') ? digits : `591${digits}`) : '';
+    const params = new URLSearchParams();
+    if (cleanPhone) params.set('phone', cleanPhone);
+    if (captionText) params.set('text', captionText);
+    const qs = params.toString();
+    return qs ? `https://api.whatsapp.com/send?${qs}` : 'https://web.whatsapp.com/';
   };
 
-  const showShareFeedback = (msg) => {
+  const showShareFeedback = (msg, waUrl = '') => {
     setShareFeedback(msg);
-    setTimeout(() => setShareFeedback(''), 5500);
+    setLastWaUrl(waUrl);
   };
 
   const handleShareWhatsAppImage = async () => {
     if (exportBusy) return;
     setExportBusy('png');
+
+    const docLabel = isRestock ? 'Guía de Reposición' : isQuote ? 'Cotización / Proforma' : 'Nota de Venta';
+    const introMsg = `Hola, le envío su *${docLabel} ${note.note_code}* (${note.customer_name || 'Importadora Rivero'}).`;
+    const waUrl = getWhatsAppDirectUrl(introMsg);
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+    // En escritorio pre-abrimos la pestaña de WhatsApp sincrónicamente para evitar bloqueo de popups
+    let preOpenedWa = null;
+    if (!isMobile) {
+      preOpenedWa = window.open('about:blank', '_blank');
+    }
+
     try {
       const { blob, file, filename } = await generateNotePngFile(note);
-      const docLabel = isRestock ? 'Guía de Reposición' : isQuote ? 'Cotización / Proforma' : 'Nota de Venta';
-      const shareText = `${docLabel} ${note.note_code} - ${note.customer_name || 'Importadora Rivero'}`;
 
-      // Móvil / PWA: compartir archivo PNG directo a WhatsApp
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      // Móvil / App: compartir imagen PNG adjunta directo a WhatsApp
+      if (isMobile && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
             files: [file],
             title: `${docLabel} ${note.note_code}`,
-            text: shareText
+            text: introMsg
           });
-          showShareFeedback('¡Imagen lista para enviar por WhatsApp!');
+          showShareFeedback('¡Imagen enviada / compartida a WhatsApp!', waUrl);
           return;
         } catch (shareErr) {
           if (shareErr?.name === 'AbortError') return;
         }
       }
 
-      // Escritorio / Fallback: copiar imagen HD al portapapeles + descargar PNG + abrir chat WhatsApp
+      // Copiar imagen HD al portapapeles (para Ctrl+V instantáneo en WhatsApp Web/Desktop)
       let copied = false;
       if (navigator.clipboard && window.ClipboardItem) {
         try {
@@ -98,18 +118,24 @@ export default function PrintSalesNoteModal({
         }
       }
 
+      // Descargar respaldo PNG
       triggerFileDownload(blob, filename);
 
-      if (note.customer_phone) {
-        window.open(getWhatsAppPhoneUrl(''), '_blank');
+      // Conectar / abrir WhatsApp directamente al número elegido (o selector de contactos)
+      if (preOpenedWa && !preOpenedWa.closed) {
+        preOpenedWa.location.href = waUrl;
+      } else {
+        window.open(waUrl, '_blank');
       }
 
       showShareFeedback(
         copied
-          ? `¡Imagen copiada y descargada (${filename})! Presiona Ctrl+V en WhatsApp para enviarla al instante.`
-          : `¡Imagen descargada (${filename})! Adjúntala o arrástrala en el chat de WhatsApp.`
+          ? `¡Imagen HD copiada y descargada (${filename})! WhatsApp se abrió: solo presiona Ctrl+V en el chat para pegarla y enviarla.`
+          : `¡Imagen descargada (${filename})! WhatsApp se abrió: adjunta o arrastra el archivo en el chat.`,
+        waUrl
       );
     } catch (err) {
+      if (preOpenedWa && !preOpenedWa.closed) preOpenedWa.close();
       alert('No se pudo generar la imagen: ' + err.message);
     } finally {
       setExportBusy('');
@@ -119,33 +145,51 @@ export default function PrintSalesNoteModal({
   const handleShareWhatsAppPdf = async () => {
     if (exportBusy) return;
     setExportBusy('pdf');
+
+    const docLabel = isRestock ? 'Guía de Reposición' : isQuote ? 'Cotización / Proforma' : 'Nota de Venta';
+    const introMsg = `Hola, le envío en PDF su *${docLabel} ${note.note_code}* (${note.customer_name || 'Importadora Rivero'}).`;
+    const waUrl = getWhatsAppDirectUrl(introMsg);
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+    // En escritorio pre-abrimos la pestaña de WhatsApp sincrónicamente para evitar bloqueo de popups
+    let preOpenedWa = null;
+    if (!isMobile) {
+      preOpenedWa = window.open('about:blank', '_blank');
+    }
+
     try {
       const { blob, file, filename } = await generateNotePdfFile(note, paperSize);
-      const docLabel = isRestock ? 'Guía de Reposición' : isQuote ? 'Cotización / Proforma' : 'Nota de Venta';
-      const shareText = `${docLabel} ${note.note_code} - ${note.customer_name || 'Importadora Rivero'}`;
 
-      // Móvil / PWA: compartir PDF directo a WhatsApp
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      // Móvil / App: compartir PDF adjunto directo a WhatsApp
+      if (isMobile && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
             files: [file],
             title: `${docLabel} ${note.note_code}`,
-            text: shareText
+            text: introMsg
           });
-          showShareFeedback('¡PDF listo para enviar por WhatsApp!');
+          showShareFeedback('¡PDF compartido directo a WhatsApp!', waUrl);
           return;
         } catch (shareErr) {
           if (shareErr?.name === 'AbortError') return;
         }
       }
 
-      // Escritorio: descargar PDF real y abrir chat de WhatsApp del cliente
+      // Descargar PDF real y abrir WhatsApp directamente al número elegido
       triggerFileDownload(blob, filename);
-      if (note.customer_phone) {
-        window.open(getWhatsAppPhoneUrl(''), '_blank');
+
+      if (preOpenedWa && !preOpenedWa.closed) {
+        preOpenedWa.location.href = waUrl;
+      } else {
+        window.open(waUrl, '_blank');
       }
-      showShareFeedback(`¡PDF generado y descargado (${filename})! Arrástralo o adjúntalo en WhatsApp para enviarlo.`);
+
+      showShareFeedback(
+        `¡PDF descargado (${filename})! WhatsApp se abrió: arrastra o adjunta el archivo PDF en el chat para enviarlo.`,
+        waUrl
+      );
     } catch (err) {
+      if (preOpenedWa && !preOpenedWa.closed) preOpenedWa.close();
       alert('No se pudo generar el PDF: ' + err.message);
     } finally {
       setExportBusy('');
@@ -153,9 +197,6 @@ export default function PrintSalesNoteModal({
   };
 
   const handleWhatsApp = () => {
-    const phone = (note.customer_phone || '').replace(/\D/g, '');
-    const cleanPhone = phone.startsWith('591') ? phone : `591${phone}`;
-
     if (isRestock) {
       const restockItemsText = (note.items || []).map((it, idx) => {
         const modeText = it.sale_mode === 'CAJA'
@@ -180,7 +221,7 @@ ${restockItemsText}
 *Total Cajas:* ${computedTotalBoxes} cajas
 ${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Nota interna de traslado Almacén -> Tienda (Sin cobro)._`;
 
-      window.open(`https://wa.me/?text=${encodeURIComponent(restockMsg)}`, '_blank');
+      window.open(getWhatsAppDirectUrl(restockMsg), '_blank');
       return;
     }
 
@@ -205,9 +246,7 @@ ${quoteItemsText}
 *TOTAL COTIZACIÓN:* Bs ${Number(note.total_amount).toFixed(2)}
 ${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Cotización referencial. Confírmenos para proceder con su Nota de Venta y despacho._`;
 
-      const encoded = encodeURIComponent(quoteMsg);
-      const url = phone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
-      window.open(url, '_blank');
+      window.open(getWhatsAppDirectUrl(quoteMsg), '_blank');
       return;
     }
 
@@ -240,9 +279,7 @@ ${itemsText}
 
 _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
 
-    const encoded = encodeURIComponent(message);
-    const url = phone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
-    window.open(url, '_blank');
+    window.open(getWhatsAppDirectUrl(message), '_blank');
   };
 
   // Format currency
@@ -380,54 +417,6 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               </select>
             </div>
 
-            {/* Action Buttons: WhatsApp Imagen, WhatsApp PDF, WhatsApp Texto & Imprimir */}
-            <button 
-              type="button"
-              onClick={handleShareWhatsAppImage}
-              disabled={Boolean(exportBusy)}
-              className="btn btn-emerald"
-              style={{ fontSize: '0.76rem', padding: '7px 11px', gap: '5px', fontWeight: 800 }}
-              title="Generar imagen HD (PNG) y compartir / copiar para WhatsApp"
-            >
-              {exportBusy === 'png' ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
-              <span>WA Imagen</span>
-            </button>
-
-            <button 
-              type="button"
-              onClick={handleShareWhatsAppPdf}
-              disabled={Boolean(exportBusy)}
-              style={{
-                fontSize: '0.76rem',
-                padding: '7px 11px',
-                gap: '5px',
-                fontWeight: 800,
-                borderRadius: '10px',
-                background: '#dc2626',
-                color: '#ffffff',
-                border: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                cursor: exportBusy ? 'wait' : 'pointer',
-                opacity: exportBusy ? 0.65 : 1
-              }}
-              title="Generar PDF real y compartir / descargar para WhatsApp"
-            >
-              {exportBusy === 'pdf' ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}
-              <span>WA PDF</span>
-            </button>
-
-            <button 
-              type="button"
-              onClick={handleWhatsApp}
-              className="btn btn-secondary"
-              style={{ fontSize: '0.75rem', padding: '7px 10px', gap: '5px', color: '#059669', borderColor: 'rgba(16, 185, 129, 0.4)' }}
-              title="Enviar resumen en texto por WhatsApp"
-            >
-              <MessageSquare size={14} />
-              <span>Texto</span>
-            </button>
-
             <button 
               type="button"
               onClick={handlePrint}
@@ -449,11 +438,90 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
           </div>
         </div>
 
+        {/* Barra de Envío Directo a WhatsApp (Número editable + Imagen HD / PDF / Texto) */}
+        <div className="no-print px-4 py-2.5 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-emerald-50/75 dark:bg-emerald-950/30 flex items-center justify-between flex-wrap gap-2.5">
+          <div className="flex items-center gap-2 flex-1 min-w-[230px]">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-800 dark:text-emerald-300 shrink-0">
+              <Phone size={14} className="text-emerald-600 dark:text-emerald-400" />
+              <span>WhatsApp (+591):</span>
+            </div>
+            <input
+              type="tel"
+              value={waPhone}
+              onChange={(e) => setWaPhone(e.target.value)}
+              placeholder="Ingresa N° celular (o déjalo vacío para elegir contacto)..."
+              className="form-input text-xs font-mono font-bold py-1.5 px-2.5 rounded-lg bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white flex-1 min-w-[160px] max-w-[300px]"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button 
+              type="button"
+              onClick={handleShareWhatsAppImage}
+              disabled={Boolean(exportBusy)}
+              className="btn btn-emerald"
+              style={{ fontSize: '0.76rem', padding: '6px 12px', gap: '5px', fontWeight: 800 }}
+              title="Generar imagen HD (PNG) y abrir WhatsApp directo al número"
+            >
+              {exportBusy === 'png' ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
+              <span>Enviar Imagen (WA)</span>
+            </button>
+
+            <button 
+              type="button"
+              onClick={handleShareWhatsAppPdf}
+              disabled={Boolean(exportBusy)}
+              style={{
+                fontSize: '0.76rem',
+                padding: '6px 12px',
+                gap: '5px',
+                fontWeight: 800,
+                borderRadius: '10px',
+                background: '#dc2626',
+                color: '#ffffff',
+                border: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                cursor: exportBusy ? 'wait' : 'pointer',
+                opacity: exportBusy ? 0.65 : 1
+              }}
+              title="Generar PDF real y abrir WhatsApp directo al número"
+            >
+              {exportBusy === 'pdf' ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}
+              <span>Enviar PDF (WA)</span>
+            </button>
+
+            <button 
+              type="button"
+              onClick={handleWhatsApp}
+              className="btn btn-secondary"
+              style={{ fontSize: '0.75rem', padding: '6px 10px', gap: '5px', color: '#059669', borderColor: 'rgba(16, 185, 129, 0.45)', background: '#ffffff' }}
+              title="Enviar resumen en texto por WhatsApp"
+            >
+              <MessageSquare size={14} />
+              <span>Texto</span>
+            </button>
+          </div>
+        </div>
+
         {/* Feedback Banner after Image / PDF generation */}
         {shareFeedback && (
-          <div className="no-print px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-xs sm:text-sm font-bold flex items-center gap-2">
-            <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>{shareFeedback}</span>
+          <div className="no-print px-4 py-2.5 sm:px-6 bg-emerald-100/90 dark:bg-emerald-950/60 border-b border-emerald-400 dark:border-emerald-700 text-emerald-950 dark:text-emerald-200 text-xs sm:text-sm font-bold flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <CheckCircle2 size={16} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span>{shareFeedback}</span>
+            </div>
+            {lastWaUrl && (
+              <a
+                href={lastWaUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="py-1 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 no-underline"
+              >
+                <ExternalLink size={12} />
+                <span>Abrir WhatsApp</span>
+              </a>
+            )}
           </div>
         )}
 
