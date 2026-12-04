@@ -767,6 +767,195 @@ h1, h2, h3, h4, .font-heading {
   }
 }
 
+/* ==================== DAILY ORDERS: DELIVERED ROW & ACCOUNT STATUS PILLS ==================== */
+.data-table tr.daily-row-delivered td {
+  background-color: #dcfce7 !important;
+  border-bottom-color: #86efac !important;
+}
+
+.data-table tr.daily-row-delivered td:first-child {
+  box-shadow: inset 4px 0 0 #16a34a;
+  color: #15803d !important;
+}
+
+.data-table tr.daily-row-delivered:hover td {
+  background-color: #bbf7d0 !important;
+}
+
+.data-table tr.daily-row-delivered .form-input,
+.data-table tr.daily-row-delivered .daily-customer-btn {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(22, 163, 74, 0.35) !important;
+}
+
+.data-table tr.daily-row-delivered .daily-customer-btn:hover {
+  background-color: #ffffff !important;
+  border-color: #16a34a !important;
+}
+
+[data-theme='dark'] .data-table tr.daily-row-delivered td {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  border-bottom-color: rgba(52, 211, 153, 0.3) !important;
+}
+
+[data-theme='dark'] .data-table tr.daily-row-delivered td:first-child {
+  box-shadow: inset 4px 0 0 #10b981;
+  color: #6ee7b7 !important;
+}
+
+[data-theme='dark'] .data-table tr.daily-row-delivered:hover td {
+  background-color: rgba(16, 185, 129, 0.23) !important;
+}
+
+[data-theme='dark'] .data-table tr.daily-row-delivered .form-input,
+[data-theme='dark'] .data-table tr.daily-row-delivered .daily-customer-btn {
+  background-color: rgba(15, 23, 42, 0.6) !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+
+/* Status select & delivered indicator */
+.daily-status-select--delivered {
+  background-color: #ffffff !important;
+  color: #15803d !important;
+  border-color: #16a34a !important;
+}
+
+[data-theme='dark'] .daily-status-select--delivered {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(52, 211, 153, 0.55) !important;
+}
+
+.daily-delivered-badge {
+  color: #15803d;
+}
+
+[data-theme='dark'] .daily-delivered-badge {
+  color: #6ee7b7;
+}
+
+/* High-contrast Account Status Pills (Crédito, Pendiente, Cancelado, Vencido, Anulado) */
+.daily-account-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  flex: 1;
+  border-width: 1.5px;
+  border-style: solid;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.daily-account-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
+}
+
+.daily-account-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* CRÉDITO (al día) */
+.daily-account-pill--credito {
+  background-color: #e0e7ff;
+  border-color: #6366f1;
+  color: #312e81;
+}
+.daily-account-pill--credito .daily-account-pill-dot {
+  background-color: #4f46e5;
+}
+[data-theme='dark'] .daily-account-pill--credito {
+  background-color: rgba(79, 70, 229, 0.28);
+  border-color: rgba(129, 140, 248, 0.7);
+  color: #e0e7ff;
+}
+[data-theme='dark'] .daily-account-pill--credito .daily-account-pill-dot {
+  background-color: #818cf8;
+}
+
+/* CRÉDITO VENCIDO */
+.daily-account-pill--vencido {
+  background-color: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+.daily-account-pill--vencido .daily-account-pill-dot {
+  background-color: #dc2626;
+}
+[data-theme='dark'] .daily-account-pill--vencido {
+  background-color: rgba(220, 38, 38, 0.26);
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+}
+[data-theme='dark'] .daily-account-pill--vencido .daily-account-pill-dot {
+  background-color: #f87171;
+}
+
+/* PENDIENTE (por cobrar) */
+.daily-account-pill--pendiente {
+  background-color: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+.daily-account-pill--pendiente .daily-account-pill-dot {
+  background-color: #d97706;
+}
+[data-theme='dark'] .daily-account-pill--pendiente {
+  background-color: rgba(217, 119, 6, 0.28);
+  border-color: rgba(251, 191, 36, 0.7);
+  color: #fef3c7;
+}
+[data-theme='dark'] .daily-account-pill--pendiente .daily-account-pill-dot {
+  background-color: #fbbf24;
+}
+
+/* CANCELADO / PAGADO */
+.daily-account-pill--cancelado {
+  background-color: #ffffff;
+  border-color: #16a34a;
+  color: #14532d;
+}
+.daily-account-pill--cancelado .daily-account-pill-dot {
+  background-color: #16a34a;
+}
+[data-theme='dark'] .daily-account-pill--cancelado {
+  background-color: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #d1fae5;
+}
+[data-theme='dark'] .daily-account-pill--cancelado .daily-account-pill-dot {
+  background-color: #34d399;
+}
+
+/* ANULADO */
+.daily-account-pill--anulado {
+  background-color: #ffe4e6;
+  border-color: #e11d48;
+  color: #881337;
+}
+.daily-account-pill--anulado .daily-account-pill-dot {
+  background-color: #e11d48;
+}
+[data-theme='dark'] .daily-account-pill--anulado {
+  background-color: rgba(225, 29, 72, 0.24);
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #ffe4e6;
+}
+[data-theme='dark'] .daily-account-pill--anulado .daily-account-pill-dot {
+  background-color: #fb7185;
+}
+
 /* ==================== PRINT STYLES ==================== */
 @media print {
   /* Hide all app chrome, overlays and toolbars */

@@ -236,9 +236,10 @@ function getAccountStatus(row) {
     return {
       type: 'ANULADO',
       label: 'ANULADO',
-      color: 'var(--rose-danger)',
-      bg: 'rgba(244, 63, 94, 0.12)',
-      border: 'rgba(244, 63, 94, 0.35)',
+      pillClass: 'daily-account-pill--anulado',
+      color: '#881337',
+      bg: '#ffe4e6',
+      border: '#e11d48',
       detail: 'Nota Anulada'
     };
   }
@@ -249,9 +250,10 @@ function getAccountStatus(row) {
     return {
       type: 'CANCELADO',
       label: 'CANCELADO',
-      color: 'var(--emerald-success)',
-      bg: 'rgba(16, 185, 129, 0.12)',
-      border: 'rgba(16, 185, 129, 0.35)',
+      pillClass: 'daily-account-pill--cancelado',
+      color: '#14532d',
+      bg: '#ffffff',
+      border: '#16a34a',
       detail: 'Bs 0.00 Saldo'
     };
   }
@@ -262,12 +264,30 @@ function getAccountStatus(row) {
   if (isCredit) {
     const dueParts = (row.note_due_date || '').split('-');
     const dueShort = dueParts.length === 3 ? `${dueParts[2]}/${dueParts[1]}` : row.note_due_date;
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const isOverdue = row.note_due_date < todayIso;
+
+    if (isOverdue) {
+      return {
+        type: 'CREDITO_VENCIDO',
+        label: 'CRÉDITO VENCIDO',
+        pillClass: 'daily-account-pill--vencido',
+        color: '#991b1b',
+        bg: '#fee2e2',
+        border: '#dc2626',
+        detail: balFormatted,
+        dueDetail: `Venció ${dueShort}`
+      };
+    }
+
     return {
       type: 'CREDITO',
       label: 'CRÉDITO',
-      color: 'var(--indigo-brand)',
-      bg: 'rgba(99, 102, 241, 0.12)',
-      border: 'rgba(99, 102, 241, 0.35)',
+      pillClass: 'daily-account-pill--credito',
+      color: '#312e81',
+      bg: '#e0e7ff',
+      border: '#6366f1',
       detail: balFormatted,
       dueDetail: `Vence ${dueShort}`
     };
@@ -276,9 +296,10 @@ function getAccountStatus(row) {
   return {
     type: 'PENDIENTE',
     label: 'PENDIENTE',
-    color: 'var(--amber-warning)',
-    bg: 'rgba(245, 158, 11, 0.12)',
-    border: 'rgba(245, 158, 11, 0.35)',
+    pillClass: 'daily-account-pill--pendiente',
+    color: '#78350f',
+    bg: '#fef3c7',
+    border: '#d97706',
     detail: balFormatted
   };
 }
@@ -1094,9 +1115,9 @@ export default function DailyOrdersSection({
               <th style={{ width: '90px', textAlign: 'center', background: 'rgba(6, 182, 212, 0.08)' }}>
                 HORARIO TARDE
               </th>
-              <th style={{ width: '130px', textAlign: 'center' }}>ESTADO</th>
+              <th style={{ width: '155px', textAlign: 'center' }}>ESTADO</th>
               <th style={{ minWidth: '210px' }}>OBSERVACIONES</th>
-              <th style={{ minWidth: '190px' }}>ESTADO DE CUENTA / TAREAS</th>
+              <th style={{ minWidth: '235px' }}>ESTADO DE CUENTA / TAREAS</th>
               <th style={{ width: '60px', textAlign: 'center' }}>ACCIONES</th>
             </tr>
           </thead>
@@ -1123,8 +1144,9 @@ export default function DailyOrdersSection({
               </tr>
             ) : (
               visibleRowsWithIndex.map(({ row, realIndex: index, meta }, displayIdx) => {
+                const isRowDelivered = row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
                 return (
-                  <tr key={index}>
+                  <tr key={index} className={isRowDelivered ? 'daily-row-delivered' : ''}>
                     {/* N° */}
                     <td style={{ textAlign: 'center', fontWeight: 800, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                       {displayIdx + 1}
@@ -1174,6 +1196,7 @@ export default function DailyOrdersSection({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <button
                             type="button"
+                            className="daily-customer-btn"
                             onClick={() => handleOpenSalesNote(row.sales_note_id)}
                             style={{
                               background: 'var(--bg-subtle-box, rgba(6, 182, 212, 0.08))',
@@ -1260,7 +1283,7 @@ export default function DailyOrdersSection({
                     </td>
 
                     {/* Horario Mañana (Excluyente con Tarde) */}
-                    <td style={{ textAlign: 'center', background: 'rgba(6, 182, 212, 0.02)' }}>
+                    <td style={{ textAlign: 'center', background: isRowDelivered ? undefined : 'rgba(6, 182, 212, 0.02)' }}>
                       <button
                         type="button"
                         onClick={() => handleRowChange(index, 'morning_shift', 1)}
@@ -1278,7 +1301,7 @@ export default function DailyOrdersSection({
                     </td>
 
                     {/* Horario Tarde (Excluyente con Mañana) */}
-                    <td style={{ textAlign: 'center', background: 'rgba(6, 182, 212, 0.02)' }}>
+                    <td style={{ textAlign: 'center', background: isRowDelivered ? undefined : 'rgba(6, 182, 212, 0.02)' }}>
                       <button
                         type="button"
                         onClick={() => handleRowChange(index, 'afternoon_shift', 1)}
@@ -1299,28 +1322,30 @@ export default function DailyOrdersSection({
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px' }}>
                         <select
-                          className="form-select"
+                          className={`form-select ${row.status === 'ENTREGADO' ? 'daily-status-select--delivered' : ''}`}
                           value={row.status || 'EN PREPARACIÓN'}
                           onChange={e => handleRowChange(index, 'status', e.target.value)}
                           style={{
-                            padding: '4px 6px',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
+                            padding: '5px 26px 5px 9px',
+                            minWidth: '138px',
+                            fontSize: '0.73rem',
+                            fontWeight: 800,
                             borderRadius: '8px',
                             background: 
-                              row.status === 'ENTREGADO' ? 'rgba(16, 185, 129, 0.2)' :
-                              row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.2)' :
-                              row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.2)' :
-                              row.status === 'PENDIENTE' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(0, 0, 0, 0.4)',
+                              row.status === 'ENTREGADO' ? undefined :
+                              row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.16)' :
+                              row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.14)' :
+                              row.status === 'PENDIENTE' ? '#fef3c7' : undefined,
                             color:
-                              row.status === 'ENTREGADO' ? 'var(--emerald-success)' :
+                              row.status === 'ENTREGADO' ? undefined :
                               row.status === 'EN CAMINO' ? 'var(--cyan-primary)' :
                               row.status === 'EN PREPARACIÓN' ? 'var(--indigo-brand)' :
-                              row.status === 'PENDIENTE' ? 'var(--amber-warning)' : 'var(--text-main)',
+                              row.status === 'PENDIENTE' ? '#92400e' : 'var(--text-main)',
                             borderColor:
-                              row.status === 'ENTREGADO' ? 'rgba(16, 185, 129, 0.5)' :
+                              row.status === 'ENTREGADO' ? undefined :
                               row.status === 'EN CAMINO' ? 'rgba(6, 182, 212, 0.5)' :
-                              row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.5)' : 'var(--border-glass)'
+                              row.status === 'EN PREPARACIÓN' ? 'rgba(99, 102, 241, 0.5)' :
+                              row.status === 'PENDIENTE' ? '#d97706' : 'var(--border-glass)'
                           }}
                         >
                           <option value="EN PREPARACIÓN">EN PREPARACIÓN</option>
@@ -1379,8 +1404,8 @@ export default function DailyOrdersSection({
                           )
                         )}
                         {row.status === 'ENTREGADO' && (
-                          <span style={{ fontSize: '0.65rem', color: '#34d399', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <CheckCircle2 size={11} /> {row.note_type === 'REPOSICION_TIENDA' ? 'En Tienda' : 'Entregado'}
+                          <span className="daily-delivered-badge" style={{ fontSize: '0.68rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                            <CheckCircle2 size={12} /> {row.note_type === 'REPOSICION_TIENDA' ? 'En Tienda' : 'Entregado'}
                           </span>
                         )}
                       </div>
@@ -1408,46 +1433,19 @@ export default function DailyOrdersSection({
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <div 
                                   onClick={() => row.sales_note_id && handleOpenSalesNote(row.sales_note_id)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    background: acc.bg,
-                                    border: `1px solid ${acc.border}`,
-                                    borderRadius: '7px',
-                                    padding: '4px 8px',
-                                    fontSize: '0.72rem',
-                                    color: acc.color,
-                                    fontWeight: 800,
-                                    letterSpacing: '0.04em',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.15s ease',
-                                    flex: 1
-                                  }}
-                                  onMouseEnter={e => {
-                                    e.currentTarget.style.filter = 'brightness(1.15)';
-                                  }}
-                                  onMouseLeave={e => {
-                                    e.currentTarget.style.filter = 'none';
-                                  }}
+                                  className={`daily-account-pill ${acc.pillClass}`}
                                   title="Estado de cuenta dinámico de la nota (Tocar para ver nota)"
                                 >
-                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                                    <span style={{
-                                      width: '6px',
-                                      height: '6px',
-                                      borderRadius: '50%',
-                                      background: acc.color,
-                                      display: 'inline-block'
-                                    }} />
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                    <span className="daily-account-pill-dot" />
                                     <span>{acc.label}</span>
                                     {acc.dueDetail && (
-                                      <span style={{ fontSize: '0.64rem', opacity: 0.8, fontWeight: 600 }}>
+                                      <span style={{ fontSize: '0.68rem', fontWeight: 700, opacity: 0.9 }}>
                                         ({acc.dueDetail})
                                       </span>
                                     )}
                                   </span>
-                                  <span style={{ fontSize: '0.7rem', fontWeight: 800, opacity: 0.95, fontFamily: 'monospace' }}>
+                                  <span style={{ fontSize: '0.73rem', fontWeight: 900, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
                                     {acc.detail}
                                   </span>
                                 </div>
@@ -1484,9 +1482,8 @@ export default function DailyOrdersSection({
                               placeholder={acc ? "Tarea operativa adicional..." : "Tarea logística pendiente..."}
                               onChange={e => handleRowChange(index, 'pending_tasks', e.target.value)}
                               style={{
-                                padding: '4px 8px',
+                                padding: '5px 9px',
                                 fontSize: '0.76rem',
-                                background: 'rgba(0, 0, 0, 0.25)',
                                 borderRadius: '6px'
                               }}
                             />
@@ -1569,10 +1566,14 @@ export default function DailyOrdersSection({
             return (
               <div 
                 key={index}
-                className="bg-white dark:bg-slate-900 border-2 rounded-2xl p-3.5 shadow-sm dark:shadow-md flex flex-col gap-3 transition-all relative overflow-hidden"
+                className={`border-2 rounded-2xl p-3.5 shadow-sm dark:shadow-md flex flex-col gap-3 transition-all relative overflow-hidden ${
+                  isDelivered
+                    ? 'bg-emerald-100/90 dark:bg-emerald-950/50 border-emerald-500/70 dark:border-emerald-500/60'
+                    : 'bg-white dark:bg-slate-900'
+                }`}
                 style={{
                   borderColor: isDelivered
-                    ? 'rgba(16, 185, 129, 0.45)'
+                    ? undefined
                     : isRestockRow
                       ? 'rgba(99, 102, 241, 0.5)'
                       : (acc ? acc.border : 'var(--border-glass)')
@@ -1723,15 +1724,17 @@ export default function DailyOrdersSection({
                 )}
 
                 {acc && (
-                  <div className="flex items-center justify-between gap-2 p-2 rounded-xl border" style={{ background: acc.bg, borderColor: acc.border }}>
+                  <div className={`daily-account-pill ${acc.pillClass} !rounded-xl !p-2.5 !cursor-default`}>
                     <div 
                       onClick={() => row.sales_note_id && handleOpenSalesNote(row.sales_note_id)}
-                      className="flex items-center gap-1.5 text-xs font-extrabold cursor-pointer flex-1 truncate"
-                      style={{ color: acc.color }}
+                      className="flex items-center gap-1.5 text-xs font-extrabold cursor-pointer flex-1 min-w-0 flex-wrap"
                     >
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: acc.color }} />
+                      <span className="daily-account-pill-dot" />
                       <span className="truncate">{acc.label}</span>
-                      <span className="font-mono text-xs ml-1 shrink-0 font-black">{acc.detail}</span>
+                      {acc.dueDetail && (
+                        <span className="text-[11px] font-bold opacity-90">({acc.dueDetail})</span>
+                      )}
+                      <span className="font-mono text-xs ml-auto shrink-0 font-black">{acc.detail}</span>
                     </div>
 
                     {/* Quick Abono / Cobro button if pending balance */}
@@ -1746,7 +1749,7 @@ export default function DailyOrdersSection({
                             console.error('Error al abrir abono:', err);
                           }
                         }}
-                        className="py-1 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-sm shrink-0 active:scale-95 cursor-pointer"
+                        className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] flex items-center gap-1 shadow-sm shrink-0 active:scale-95 cursor-pointer"
                         title="Cobrar abono rápido al cliente"
                       >
                         <DollarSign size={13} />
@@ -1799,7 +1802,7 @@ export default function DailyOrdersSection({
                   )}
 
                   {isDelivered && (
-                    <div className="w-full py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-2">
+                    <div className="w-full py-2 px-3 rounded-xl bg-white/90 dark:bg-emerald-500/20 border border-emerald-500 dark:border-emerald-400/50 text-emerald-800 dark:text-emerald-300 font-extrabold text-xs flex items-center justify-center gap-2 shadow-xs">
                       <CheckCircle2 size={16} />
                       <span>
                         {isRestockRow
@@ -1811,17 +1814,17 @@ export default function DailyOrdersSection({
                 </div>
 
                 {/* Observations (Address, delivery details) */}
-                <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                <div className={`space-y-1.5 pt-1 border-t ${isDelivered ? 'border-emerald-300/70 dark:border-emerald-700/50' : 'border-slate-100 dark:border-slate-800/80'}`}>
                   <input
                     type="text"
-                    className="form-input text-xs py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/60 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full"
+                    className={`form-input text-xs py-1.5 px-2.5 rounded-lg ${isDelivered ? 'bg-white/90 dark:bg-slate-900/70 border-emerald-300 dark:border-emerald-700/60' : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/60'} text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full`}
                     placeholder="Observación de entrega (Ej. Mercado La Pampa)..."
                     value={row.observations || ''}
                     onChange={e => handleRowChange(index, 'observations', e.target.value)}
                   />
                   <input
                     type="text"
-                    className="form-input text-xs py-1 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/20 border-slate-200 dark:border-slate-700/30 text-slate-600 dark:text-slate-400 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full"
+                    className={`form-input text-xs py-1 px-2.5 rounded-lg ${isDelivered ? 'bg-white/90 dark:bg-slate-900/70 border-emerald-300/80 dark:border-emerald-700/50' : 'bg-slate-50 dark:bg-slate-800/20 border-slate-200 dark:border-slate-700/30'} text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-500 w-full`}
                     placeholder="Tarea operativa o pendiente..."
                     value={row.pending_tasks || ''}
                     onChange={e => handleRowChange(index, 'pending_tasks', e.target.value)}
