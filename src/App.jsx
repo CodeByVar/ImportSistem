@@ -489,6 +489,11 @@ export default function App() {
           setIsNewNoteModalOpen(true);
         }}
         onOpenCustomers={() => setIsCustomersModalOpen(true)}
+        onOpenImporter={() => setIsImporterOpen(true)}
+        onOpenUsersModal={() => setIsUsersModalOpen(true)}
+        onLogout={handleLogout}
+        theme={theme}
+        toggleTheme={toggleTheme}
       />
 
       {/* MODALS */}
