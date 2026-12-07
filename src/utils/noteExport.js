@@ -656,9 +656,10 @@ export async function renderNoteToCanvas(note) {
       py += 26;
     } else {
       payments.forEach((p) => {
+        const payTimeTxt = p.payment_time ? ` ${p.payment_time}` : '';
         ctx.fillStyle = NAVY;
         ctx.font = '700 11.5px Inter, Segoe UI, Arial, sans-serif';
-        ctx.fillText(`${p.payment_date || ''} • ${p.payment_method || 'Pago'}`, PAD + 16, py + 12);
+        ctx.fillText(`${p.payment_date || ''}${payTimeTxt} • ${p.payment_method || 'Pago'}`, PAD + 16, py + 12);
         ctx.textAlign = 'right';
         ctx.fillStyle = '#15803D';
         ctx.font = '800 12px Consolas, Monaco, monospace';

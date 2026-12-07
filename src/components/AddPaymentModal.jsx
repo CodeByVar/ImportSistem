@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { DollarSign, X, Check, AlertCircle, UserCheck, Banknote, QrCode, Tag } from 'lucide-react';
+import { DollarSign, X, Check, AlertCircle, UserCheck, Banknote, QrCode, Tag, Clock } from 'lucide-react';
 
 function getActiveSessionUserName() {
   try {
@@ -42,8 +42,9 @@ export default function AddPaymentModal({
       setAmountQr('');
       setAmountDiscount('');
       setQrAccount('CUENTA JAIME');
-      const localToday = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-      setPaymentDate(note.default_payment_date || localToday);
+      const now = new Date();
+      const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      setPaymentDate(localToday);
       setError('');
     }
   }, [isOpen, note]);
@@ -306,14 +307,19 @@ export default function AddPaymentModal({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <div>
-                <label className="form-label">Fecha del Pago</label>
-                <input 
-                  type="date" 
-                  className="form-input" 
-                  value={paymentDate}
-                  onChange={e => setPaymentDate(e.target.value)}
-                  required
-                />
+                <label className="form-label flex items-center gap-1">
+                  <span>Fecha y Hora del Pago</span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-extrabold">(Al instante)</span>
+                </label>
+                <div
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200 font-mono font-black text-xs sm:text-sm h-[42px]"
+                  title="Se registra automáticamente la fecha y hora exacta de Bolivia en que se cobra"
+                >
+                  <Clock size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    {paymentDate} • {`${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`}
+                  </span>
+                </div>
               </div>
 
               <div>

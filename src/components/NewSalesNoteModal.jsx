@@ -332,6 +332,11 @@ function getLocalDateIso() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+function getLocalTimeHm() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
 function isDozenUnit(u) {
   return /^DOC/i.test(String(u || '').trim());
 }
@@ -2663,13 +2668,25 @@ export default function NewSalesNoteModal({
             </div>
           ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-4 mb-5">
-            {/* Left: Abonos a Cuenta & Observaciones */}
-            <div className="bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xs">
-              {/* Título de la sección */}
-              <div className="flex items-center gap-2 mb-1">
-                <DollarSign size={18} className="text-cyan-600 dark:text-cyan-400" />
-                <span className="text-xs sm:text-sm font-black text-cyan-700 dark:text-cyan-300 uppercase tracking-wide">
-                  3. Pagos a Cuenta & Abonos (A/C)
+            {/* Left: Abonos a Cuenta & Observaciones (Resaltado en verde esmeralda para ubicación inmediata en la App) */}
+            <div className="bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/60 dark:from-emerald-950/35 dark:via-slate-900 dark:to-teal-950/25 border-2 border-emerald-400/80 dark:border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-sm">
+              {/* Título resaltado de la sección */}
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-emerald-200/80 dark:border-emerald-500/30">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shadow-emerald-600/30 shrink-0">
+                    <DollarSign size={18} />
+                  </div>
+                  <div>
+                    <span className="text-xs sm:text-sm font-black text-emerald-900 dark:text-emerald-300 uppercase tracking-wide block leading-tight">
+                      3. Pagos a Cuenta & Abonos (A/C)
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700/85 dark:text-emerald-400/80">
+                      Anota aquí si el cliente deja dinero a cuenta o paga ahora
+                    </span>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0">
+                  A/C
                 </span>
               </div>
 
@@ -2749,13 +2766,13 @@ export default function NewSalesNoteModal({
                             <User size={12} /> Cobró: {p.registered_by || 'VENTAS'}
                           </span>
 
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
                             <Calendar size={12} /> {p.payment_date}
                           </span>
 
-                          {p.created_at && (
-                            <span style={{ fontSize: '0.68rem', color: 'var(--text-faint, #64748b)', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                              <Clock size={11} /> {p.created_at.replace('T', ' ').slice(0, 16)}
+                          {(p.payment_time || p.created_at) && (
+                            <span style={{ fontSize: '0.70rem', color: '#059669', background: 'rgba(16, 185, 129, 0.12)', padding: '2px 6px', borderRadius: '5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '3px', fontFamily: 'monospace' }}>
+                              <Clock size={11} /> {p.payment_time || p.created_at.replace('T', ' ').slice(11, 16)}
                             </span>
                           )}
 
@@ -2847,13 +2864,13 @@ export default function NewSalesNoteModal({
                       return (
                         <div 
                           key={p.tempId} 
-                          className="bg-cyan-50/60 dark:bg-cyan-500/10 border border-dashed border-cyan-400/70 dark:border-cyan-500/40 rounded-xl p-3 flex flex-col gap-2.5"
+                          className="bg-white/95 dark:bg-slate-900/80 border-2 border-emerald-400/70 dark:border-emerald-500/45 rounded-xl p-3 flex flex-col gap-2.5 shadow-2xs"
                         >
-                          {/* Encabezado: Cuenta QR + Cobró + Fecha + Eliminar */}
+                          {/* Encabezado: Cuenta QR + Cobró + Fecha/Hora exacta automática + Eliminar */}
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                            <div className="sm:col-span-5">
+                            <div className="sm:col-span-4">
                               <label className="text-[11px] font-extrabold text-slate-700 dark:text-cyan-300 uppercase block mb-1">
-                                ¿De quién es la Cuenta QR?
+                                Cuenta QR:
                               </label>
                               <select 
                                 className="form-select text-xs font-extrabold py-1.5 px-2.5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg w-full h-[36px]"
@@ -2877,16 +2894,17 @@ export default function NewSalesNoteModal({
                               />
                             </div>
 
-                            <div className="sm:col-span-3">
-                              <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase block mb-1">
-                                Fecha Pago:
+                            <div className="sm:col-span-4">
+                              <label className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 uppercase block mb-1">
+                                Fecha y Hora (Exacta):
                               </label>
-                              <input 
-                                type="date" 
-                                className="form-input text-xs py-1.5 px-2 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg w-full h-[36px]"
-                                value={p.payment_date || date}
-                                onChange={e => handleUpdateNewPayment(p.tempId, 'payment_date', e.target.value)}
-                              />
+                              <div
+                                className="flex items-center justify-center gap-1.5 px-2.5 rounded-lg bg-emerald-100/90 dark:bg-emerald-500/20 border border-emerald-400/70 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200 text-xs font-mono font-black h-[36px]"
+                                title="Se guarda automáticamente la fecha y hora exacta de Bolivia al momento de cobrar"
+                              >
+                                <Clock size={13} className="text-emerald-700 dark:text-emerald-300 shrink-0" />
+                                <span>{getLocalDateIso()} • {getLocalTimeHm()}</span>
+                              </div>
                             </div>
 
                             <div className="sm:col-span-1 flex justify-end">
@@ -2901,50 +2919,50 @@ export default function NewSalesNoteModal({
                             </div>
                           </div>
 
-                          {/* Montos Efectivo + QR + Rebaja */}
+                          {/* Montos Efectivo + QR + Rebaja (Con colores distintivos para identificación inmediata) */}
                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                            <div>
-                              <label className="text-[11px] font-extrabold text-slate-700 dark:text-amber-300 uppercase block mb-1">
-                                Monto Efectivo (Bs)
+                            <div className="p-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-500/10 border border-emerald-300 dark:border-emerald-500/35">
+                              <label className="text-[11px] font-black text-emerald-800 dark:text-emerald-300 uppercase block mb-1">
+                                Efectivo (Bs)
                               </label>
                               <input 
                                 type="number" 
                                 step="0.01" 
                                 min="0"
                                 inputMode="decimal"
-                                className="form-input text-sm font-black py-1.5 px-2.5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg w-full h-[38px]" 
+                                className="form-input text-sm font-black py-1.5 px-2.5 bg-white dark:bg-slate-900 border-emerald-400 dark:border-emerald-500/50 text-emerald-950 dark:text-white rounded-lg w-full h-[38px] font-mono" 
                                 placeholder="0.00"
                                 value={p.amount_cash || ''}
                                 onChange={e => handleUpdateNewPayment(p.tempId, 'amount_cash', e.target.value)}
                               />
                             </div>
 
-                            <div>
-                              <label className="text-[11px] font-extrabold text-slate-700 dark:text-cyan-300 uppercase block mb-1">
-                                Monto QR ({p.qr_account || 'CUENTA JAIME'}) (Bs)
+                            <div className="p-2 rounded-xl bg-sky-50/90 dark:bg-sky-500/10 border border-sky-300 dark:border-sky-500/35">
+                              <label className="text-[11px] font-black text-sky-800 dark:text-sky-300 uppercase block mb-1 truncate">
+                                QR {p.qr_account === 'CUENTA BETHO' ? 'Betho' : 'Jaime'} (Bs)
                               </label>
                               <input 
                                 type="number" 
                                 step="0.01" 
                                 min="0"
                                 inputMode="decimal"
-                                className="form-input text-sm font-black py-1.5 px-2.5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg w-full h-[38px]" 
+                                className="form-input text-sm font-black py-1.5 px-2.5 bg-white dark:bg-slate-900 border-sky-400 dark:border-sky-500/50 text-sky-950 dark:text-white rounded-lg w-full h-[38px] font-mono" 
                                 placeholder="0.00"
                                 value={p.amount_qr || ''}
                                 onChange={e => handleUpdateNewPayment(p.tempId, 'amount_qr', e.target.value)}
                               />
                             </div>
 
-                            <div className="col-span-2 sm:col-span-1">
-                              <label className="text-[11px] font-extrabold text-purple-700 dark:text-purple-300 uppercase block mb-1">
-                                Rebaja / Descuento (Bs)
+                            <div className="col-span-2 sm:col-span-1 p-2 rounded-xl bg-purple-50/90 dark:bg-purple-500/10 border border-purple-300 dark:border-purple-500/35">
+                              <label className="text-[11px] font-black text-purple-800 dark:text-purple-300 uppercase block mb-1">
+                                Rebaja / Desc. (Bs)
                               </label>
                               <input 
                                 type="number" 
                                 step="0.01" 
                                 min="0"
                                 inputMode="decimal"
-                                className="form-input text-sm font-black py-1.5 px-2.5 bg-white dark:bg-slate-900 border-purple-200 dark:border-purple-500/40 text-purple-700 dark:text-purple-300 rounded-lg w-full h-[38px]" 
+                                className="form-input text-sm font-black py-1.5 px-2.5 bg-white dark:bg-slate-900 border-purple-300 dark:border-purple-500/50 text-purple-800 dark:text-purple-200 rounded-lg w-full h-[38px] font-mono" 
                                 placeholder="0.00"
                                 value={p.amount_discount || ''}
                                 onChange={e => handleUpdateNewPayment(p.tempId, 'amount_discount', e.target.value)}

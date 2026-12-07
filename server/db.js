@@ -206,6 +206,7 @@ export function initDatabase() {
       account_info TEXT,
       amount REAL NOT NULL,
       payment_date TEXT NOT NULL,
+      payment_time TEXT DEFAULT '',
       registered_by TEXT DEFAULT 'DANIEL',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
@@ -440,6 +441,14 @@ export function initDatabase() {
   addSnCol('deleted_at', 'TEXT'); // Fecha/hora en que se movió a Papelera
   addSnCol('deleted_by', 'TEXT'); // Usuario que movió la nota a Papelera
   addSnCol('delete_reason', 'TEXT'); // Motivo opcional de envío a Papelera
+
+  // Migrate sales_note_payments for exact payment_time (hora exacta del pago en Bolivia)
+  const snpCols = db.prepare("PRAGMA table_info(sales_note_payments)").all().map(c => c.name);
+  if (!snpCols.includes('payment_time')) {
+    try {
+      db.exec(`ALTER TABLE sales_note_payments ADD COLUMN payment_time TEXT DEFAULT ''`);
+    } catch (e) {}
+  }
 
   // Migrate users columns for profile photo (avatar_url)
   const userCols = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);

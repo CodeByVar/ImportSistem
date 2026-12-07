@@ -3117,6 +3117,30 @@ function shouldItemDeductWarehouseStock(item = {}, noteOrPayload = {}) {
   return true;
 }
 
+// Fecha y hora exacta de Bolivia (America/La_Paz, UTC-4) — funciona igual en Railway UTC y Windows local
+function getBoliviaNow() {
+  const now = new Date();
+  const dateStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/La_Paz',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(now);
+  const timeFull = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/La_Paz',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).format(now);
+  return {
+    date: dateStr,
+    time: timeFull.slice(0, 5),
+    timeFull,
+    timestamp: `${dateStr} ${timeFull}`
+  };
+}
+
 // Helpers precisos para cantidades decimales (especialmente productos en DOC / Docenas, ej. 0.5 DOC = 6 unidades)
 function parseExactQty(val) {
   const n = parseFloat(val);
@@ -3426,11 +3450,12 @@ app.post('/api/sales-notes', (req, res) => {
       }
     }
 
-    // Registrar abonos si existen (nunca en Cotizaciones)
+    // Registrar abonos si existen (nunca en Cotizaciones) con fecha y hora exacta del momento del cobro (Bolivia)
+    const payNow = getBoliviaNow();
     const insertPaymentStmt = db.prepare(`
       INSERT INTO sales_note_payments (
-        note_id, payment_method, account_info, amount, payment_date, registered_by
-      ) VALUES (?, ?, ?, ?, ?, ?)
+        note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     if (!isQuote && !isRestock && payments && Array.isArray(payments)) {
@@ -3442,8 +3467,10 @@ app.post('/api/sales-notes', (req, res) => {
             p.payment_method || 'Efectivo',
             p.account_info || '',
             amt,
-            p.payment_date || date || new Date().toISOString().split('T')[0],
-            p.registered_by || seller_name || 'DANIEL'
+            payNow.date,
+            payNow.time,
+            p.registered_by || seller_name || 'VENTAS',
+            payNow.timestamp
           );
         }
       }
@@ -3542,17 +3569,20 @@ app.post('/api/sales-notes/:id/payments', (req, res) => {
       throw new Error('Nota de venta no encontrada.');
     }
 
+    const payNow = getBoliviaNow();
     db.prepare(`
       INSERT INTO sales_note_payments (
-        note_id, payment_method, account_info, amount, payment_date, registered_by
-      ) VALUES (?, ?, ?, ?, ?, ?)
+        note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       req.params.id,
       payment_method || 'Efectivo',
       account_info || '',
       payAmt,
-      payment_date || new Date().toISOString().split('T')[0],
-      registered_by || 'DANIEL'
+      payNow.date,
+      payNow.time,
+      registered_by || req.user?.name || 'VENTAS',
+      payNow.timestamp
     );
 
     const paymentsTotal = db.prepare('SELECT COALESCE(SUM(amount), 0) as paid FROM sales_note_payments WHERE note_id = ?').get(req.params.id).paid || 0;
@@ -3869,12 +3899,13 @@ app.put('/api/sales-notes/:id', (req, res) => {
       }
     }
 
-    // 3. Registrar nuevos abonos o pagos a cuenta si se enviaron
+    // 3. Registrar nuevos abonos o pagos a cuenta con fecha y hora exacta del momento del cobro (Bolivia)
     if (payments && Array.isArray(payments)) {
+      const payNow = getBoliviaNow();
       const insertPaymentStmt = db.prepare(`
         INSERT INTO sales_note_payments (
-          note_id, payment_method, account_info, amount, payment_date, registered_by
-        ) VALUES (?, ?, ?, ?, ?, ?)
+          note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       for (const p of payments) {
@@ -3885,8 +3916,10 @@ app.put('/api/sales-notes/:id', (req, res) => {
             p.payment_method || 'Efectivo',
             p.account_info || '',
             amt,
-            p.payment_date || date || existingNote.date,
-            p.registered_by || seller_name || existingNote.seller_name || 'DANIEL'
+            payNow.date,
+            payNow.time,
+            p.registered_by || seller_name || existingNote.seller_name || 'VENTAS',
+            payNow.timestamp
           );
         }
       }
@@ -4214,7 +4247,10 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
     }
 
     const collector = registered_by || 'ENTREGA';
-    const paymentDateStr = req.body.payment_date || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const payNow = getBoliviaNow();
+    const paymentDateStr = payNow.date;
+    const paymentTimeStr = payNow.time;
+    const paymentTimestampStr = payNow.timestamp;
 
     if (payment_type !== 'CREDITO') {
       if (is_mixed || payment_method === 'POR EFECTIVO Y TRANSFERENCIA') {
@@ -4226,45 +4262,51 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
         if (cashVal > 0) {
           db.prepare(`
             INSERT INTO sales_note_payments (
-              note_id, payment_method, account_info, amount, payment_date, registered_by
-            ) VALUES (?, ?, ?, ?, ?, ?)
+              note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
             noteId,
             'POR EFECTIVO',
             account_info ? `${account_info} - Parte Efectivo` : 'Pago en Efectivo',
             cashVal,
             paymentDateStr,
-            collector
+            paymentTimeStr,
+            collector,
+            paymentTimestampStr
           );
         }
 
         if (qrVal > 0) {
           db.prepare(`
             INSERT INTO sales_note_payments (
-              note_id, payment_method, account_info, amount, payment_date, registered_by
-            ) VALUES (?, ?, ?, ?, ?, ?)
+              note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
             noteId,
             `POR TRANSFERENCIA QR ${qrAcc}`,
             account_info ? `${account_info} - Parte QR ${qrAcc}` : `Transferencia QR ${qrAcc}`,
             qrVal,
             paymentDateStr,
-            collector
+            paymentTimeStr,
+            collector,
+            paymentTimestampStr
           );
         }
 
         if (discountVal > 0) {
           db.prepare(`
             INSERT INTO sales_note_payments (
-              note_id, payment_method, account_info, amount, payment_date, registered_by
-            ) VALUES (?, ?, ?, ?, ?, ?)
+              note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
             noteId,
             'REBAJA / DESCUENTO',
             account_info ? `${account_info} - Rebaja aplicada` : 'Rebaja / Descuento aplicado',
             discountVal,
             paymentDateStr,
-            collector
+            paymentTimeStr,
+            collector,
+            paymentTimestampStr
           );
         }
       } else if (payment_type === 'COMPLETO' && amount_paid === undefined) {
@@ -4272,15 +4314,17 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
         if (remainingBalance > 0) {
           db.prepare(`
             INSERT INTO sales_note_payments (
-              note_id, payment_method, account_info, amount, payment_date, registered_by
-            ) VALUES (?, ?, ?, ?, ?, ?)
+              note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
             noteId,
             payment_method || 'POR EFECTIVO',
             account_info || '',
             remainingBalance,
             paymentDateStr,
-            collector
+            paymentTimeStr,
+            collector,
+            paymentTimestampStr
           );
         }
       } else {
@@ -4288,15 +4332,17 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
         if (paidAmt > 0) {
           db.prepare(`
             INSERT INTO sales_note_payments (
-              note_id, payment_method, account_info, amount, payment_date, registered_by
-            ) VALUES (?, ?, ?, ?, ?, ?)
+              note_id, payment_method, account_info, amount, payment_date, payment_time, registered_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
             noteId,
             payment_method || 'POR EFECTIVO',
             account_info || '',
             paidAmt,
             paymentDateStr,
-            collector
+            paymentTimeStr,
+            collector,
+            paymentTimestampStr
           );
         }
       }

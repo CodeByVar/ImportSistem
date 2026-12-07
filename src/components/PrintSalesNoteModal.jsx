@@ -1129,7 +1129,9 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                             <tr key={p.id || idx} style={{ borderBottom: '1px solid #E2E8F0' }}>
                               <td style={{ padding: '5px 6px', fontWeight: 700, color: '#0B2241' }}>{p.registered_by || note.seller_name || 'VENTAS'}</td>
                               <td style={{ padding: '5px 6px', color: '#334155' }}>{p.payment_method} {p.account_info ? `(${p.account_info})` : ''}</td>
-                              <td style={{ padding: '5px 6px', fontFamily: 'monospace', color: '#334155' }}>{p.payment_date}</td>
+                              <td style={{ padding: '5px 6px', fontFamily: 'monospace', color: '#334155', whiteSpace: 'nowrap' }}>
+                                {p.payment_date}{p.payment_time ? ` ${p.payment_time}` : ''}
+                              </td>
                               <td style={{ padding: '5px 6px', textAlign: 'right', fontWeight: 800, color: '#15803D', fontFamily: 'monospace' }}>
                                 Bs {formatBs(p.amount)}
                               </td>

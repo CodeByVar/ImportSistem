@@ -11,7 +11,7 @@ import {
   Banknote,
   FileText,
   QrCode,
-  Tag
+  Tag 
 } from 'lucide-react';
 
 function getActiveSessionUserName() {
@@ -115,7 +115,6 @@ export default function DeliveryConfirmModal({
         qr_account: qrAccount,
         account_info: accountInfo,
         registered_by: registeredBy || getActiveSessionUserName(),
-        payment_date: row?.date,
         due_date: leavesPendingBalance ? dueDate : undefined,
         notes
       };
