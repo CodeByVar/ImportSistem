@@ -3086,7 +3086,7 @@ app.get('/api/sales-notes', (req, res) => {
       FROM sales_notes
     `).get();
 
-    const targetDailyDate = dailyDate || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const targetDailyDate = dailyDate || getBoliviaNow().date;
     const dailyStats = db.prepare(`
       SELECT
         COALESCE(SUM(CASE 
@@ -3118,6 +3118,34 @@ app.get('/api/sales-notes', (req, res) => {
         AND snp.payment_date = ?
     `).get(targetDailyDate);
 
+    // KPIs personales del día del vendedor activo (para que cada vendedor vea SOLO sus ventas del día)
+    const activeSellerFull = String(req.user?.name || '').trim().toUpperCase();
+    const activeSellerFirst = activeSellerFull.split(/\s+/)[0] || activeSellerFull;
+    const myDailyStats = activeSellerFull
+      ? db.prepare(`
+          SELECT
+            COALESCE(SUM(total_amount), 0) AS my_daily_sales,
+            COALESCE(SUM(paid_amount), 0) AS my_daily_collected,
+            COALESCE(SUM(balance_amount), 0) AS my_daily_receivable,
+            COUNT(id) AS my_daily_notes_count,
+            COUNT(CASE WHEN balance_amount > 0.009 THEN 1 END) AS my_daily_pending_count
+          FROM sales_notes
+          WHERE date = ?
+            AND COALESCE(note_type, 'VENTA') NOT IN ('REPOSICION_TIENDA', 'COTIZACION')
+            AND status NOT IN ('ANULADO', 'PRE-RESERVA', 'COTIZACION')
+            AND (
+              UPPER(TRIM(COALESCE(seller_name, ''))) = ?
+              OR UPPER(TRIM(COALESCE(seller_name, ''))) = ?
+            )
+        `).get(targetDailyDate, activeSellerFull, activeSellerFirst)
+      : {
+          my_daily_sales: 0,
+          my_daily_collected: 0,
+          my_daily_receivable: 0,
+          my_daily_notes_count: 0,
+          my_daily_pending_count: 0
+        };
+
     const dailyTotalCollected = (dailyStats?.daily_cash || 0) + (dailyStats?.daily_qr || 0);
 
     res.json({ 
@@ -3135,7 +3163,13 @@ app.get('/api/sales-notes', (req, res) => {
         daily_qr_betho: dailyStats?.daily_qr_betho || 0,
         daily_discount: dailyStats?.daily_discount || 0,
         daily_total_collected: dailyTotalCollected,
-        daily_payments_count: (dailyStats?.daily_cash_count || 0) + (dailyStats?.daily_qr_count || 0)
+        daily_payments_count: (dailyStats?.daily_cash_count || 0) + (dailyStats?.daily_qr_count || 0),
+        my_seller_name: activeSellerFull,
+        my_daily_sales: myDailyStats?.my_daily_sales || 0,
+        my_daily_collected: myDailyStats?.my_daily_collected || 0,
+        my_daily_receivable: myDailyStats?.my_daily_receivable || 0,
+        my_daily_notes_count: myDailyStats?.my_daily_notes_count || 0,
+        my_daily_pending_count: myDailyStats?.my_daily_pending_count || 0
       }
     });
   } catch (err) {

@@ -62,6 +62,7 @@ export default function SalesNotesTab({
 
   const userRole = getActiveRoleFallback(currentUser);
   const isWarehouse = userRole === 'ALMACEN';
+  const isSeller = userRole === 'VENTAS';
 
   const fetchNotes = useCallback(async () => {
     setIsLoading(true);
@@ -133,7 +134,7 @@ export default function SalesNotesTab({
         refreshTrigger={(refreshTrigger || 0) + localDailyRefresh}
       />
 
-      {/* 2. RESUMEN FINANCIERO DE NOTAS (PARA ALMACÉN: SOLO COBROS DEL DÍA EN EFECTIVO Y QR) */}
+      {/* 2. RESUMEN FINANCIERO DE NOTAS (ALMACÉN: Cobros del día | VENTAS: Solo SUS ventas del día | ADMIN/CAJA: Global) */}
       {kpis && (
         isWarehouse ? (
           <div style={{
@@ -143,45 +144,95 @@ export default function SalesNotesTab({
             marginBottom: '24px'
           }}>
             {/* Cobrado en Efectivo del Día */}
-            <div className="glass-panel" style={{ padding: '18px 20px', borderRadius: '14px', borderLeft: '4px solid #f59e0b' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                <Banknote size={15} style={{ color: '#f59e0b', flexShrink: 0 }} />
+            <div className="dash-kpi-card dash-kpi-orange">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: '#c2410c', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <Banknote size={15} style={{ color: '#ea580c', flexShrink: 0 }} />
                 <span>Cobrado en Efectivo ({activeDayInfo?.dateFull || 'Día'})</span>
               </div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#f59e0b', marginTop: '4px', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#ea580c', marginTop: '4px', fontFamily: 'monospace' }}>
                 Bs {formatBs(kpis.daily_cash)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
                 {kpis.daily_cash_count || 0} cobros en efectivo en el día
               </div>
             </div>
 
             {/* Cobrado por QR del Día */}
-            <div className="glass-panel" style={{ padding: '18px 20px', borderRadius: '14px', borderLeft: '4px solid var(--cyan-primary)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                <QrCode size={15} style={{ color: 'var(--cyan-primary)', flexShrink: 0 }} />
+            <div className="dash-kpi-card dash-kpi-sky">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: '#0369a1', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <QrCode size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
                 <span>Cobrado por QR ({activeDayInfo?.dateFull || 'Día'})</span>
               </div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--cyan-primary)', marginTop: '4px', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#0284c7', marginTop: '4px', fontFamily: 'monospace' }}>
                 Bs {formatBs(kpis.daily_qr)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
                 Jaime: Bs {formatBs(kpis.daily_qr_jaime)} • Betho: Bs {formatBs(kpis.daily_qr_betho)}
               </div>
             </div>
 
             {/* Total Cobrado en el Día (Efectivo + QR) */}
-            <div className="glass-panel" style={{ padding: '18px 20px', borderRadius: '14px', borderLeft: '4px solid var(--emerald-success)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                <DollarSign size={15} style={{ color: 'var(--emerald-success)', flexShrink: 0 }} />
+            <div className="dash-kpi-card dash-kpi-emerald">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: '#047857', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <DollarSign size={15} style={{ color: '#059669', flexShrink: 0 }} />
                 <span>Total Cobrado en el Día (Efectivo + QR)</span>
               </div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--emerald-success)', marginTop: '4px', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#059669', marginTop: '4px', fontFamily: 'monospace' }}>
                 Bs {formatBs(kpis.daily_total_collected)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
                 {kpis.daily_payments_count || 0} cobros registrados en el día
                 {Number(kpis.daily_discount || 0) > 0 ? ` • Rebajas: Bs ${formatBs(kpis.daily_discount)}` : ''}
+              </div>
+            </div>
+          </div>
+        ) : isSeller ? (
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: '16px',
+            marginBottom: '24px'
+          }}>
+            {/* Mis Ventas del Día (Solo de este vendedor) */}
+            <div className="dash-kpi-card dash-kpi-orange">
+              <div style={{ fontSize: '0.74rem', color: '#c2410c', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Mis Ventas del Día ({activeDayInfo?.dateFull || 'Hoy'})
+              </div>
+              <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#ea580c', marginTop: '4px', fontFamily: 'monospace' }}>
+                Bs {formatBs(kpis.my_daily_sales)}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 700 }}>
+                {kpis.my_daily_notes_count || 0} notas emitidas por {currentUser?.name ? currentUser.name.split(' ')[0] : 'mí'} este día
+              </div>
+            </div>
+
+            {/* Mi Cobrado del Día */}
+            <div className="dash-kpi-card dash-kpi-emerald">
+              <div style={{ fontSize: '0.74rem', color: '#047857', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Mi Cobrado del Día (Efectivo/QR)
+              </div>
+              <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#059669', marginTop: '4px', fontFamily: 'monospace' }}>
+                Bs {formatBs(kpis.my_daily_collected)}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 700 }}>
+                Cobrado en mis ventas del {activeDayInfo?.dateFull || 'día'}
+              </div>
+            </div>
+
+            {/* Mi Saldo por Cobrar del Día */}
+            <div className="dash-kpi-card" style={{
+              background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
+              border: '1.5px solid #fda4af',
+              borderLeft: '5px solid #e11d48'
+            }}>
+              <div style={{ fontSize: '0.74rem', color: '#be123c', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Mi Saldo por Cobrar ({activeDayInfo?.dateFull || 'Hoy'})
+              </div>
+              <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#e11d48', marginTop: '4px', fontFamily: 'monospace' }}>
+                Bs {formatBs(kpis.my_daily_receivable)}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: '#9f1239', marginTop: '4px', fontWeight: 700 }}>
+                {kpis.my_daily_pending_count || 0} notas mías con saldo pendiente hoy
               </div>
             </div>
           </div>
@@ -193,40 +244,44 @@ export default function SalesNotesTab({
             marginBottom: '24px'
           }}>
             {/* Total Facturado */}
-            <div className="glass-panel" style={{ padding: '18px 20px', borderRadius: '14px', borderLeft: '4px solid var(--cyan-primary)' }}>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            <div className="dash-kpi-card dash-kpi-sky">
+              <div style={{ fontSize: '0.74rem', color: '#0369a1', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Total Ventas en Notas
               </div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--cyan-primary)', marginTop: '4px', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#0284c7', marginTop: '4px', fontFamily: 'monospace' }}>
                 Bs {formatBs(kpis.total_sales)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 700 }}>
                 {kpis.total_notes} notas emitidas
               </div>
             </div>
 
             {/* Total Cobrado / Abonos */}
-            <div className="glass-panel" style={{ padding: '18px 20px', borderRadius: '14px', borderLeft: '4px solid var(--emerald-success)' }}>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            <div className="dash-kpi-card dash-kpi-emerald">
+              <div style={{ fontSize: '0.74rem', color: '#047857', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Total Cobrado en Efectivo/QR
               </div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--emerald-success)', marginTop: '4px', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#059669', marginTop: '4px', fontFamily: 'monospace' }}>
                 Bs {formatBs(kpis.total_collected)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 700 }}>
                 Ingresos reales en caja y cuentas
               </div>
             </div>
 
             {/* Saldo Pendiente por Cobrar */}
-            <div className="glass-panel" style={{ padding: '18px 20px', borderRadius: '14px', borderLeft: '4px solid #fb7185' }}>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            <div className="dash-kpi-card" style={{
+              background: 'linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)',
+              border: '1.5px solid #fda4af',
+              borderLeft: '5px solid #e11d48'
+            }}>
+              <div style={{ fontSize: '0.74rem', color: '#be123c', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Saldos por Cobrar (Clientes)
               </div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fb7185', marginTop: '4px', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#e11d48', marginTop: '4px', fontFamily: 'monospace' }}>
                 Bs {formatBs(kpis.total_receivable)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.72rem', color: '#9f1239', marginTop: '4px', fontWeight: 700 }}>
                 {kpis.pending_notes_count} notas pendientes de pago
               </div>
             </div>

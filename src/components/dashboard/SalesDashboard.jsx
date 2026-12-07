@@ -17,13 +17,15 @@ import {
   MapPin,
   User,
   Store,
-  PackageCheck
+  PackageCheck,
+  Zap
 } from 'lucide-react';
 import { formatNumber } from '../../utils/formatters';
 
 export default function SalesDashboard({ 
   products = [], 
   onOpenNewNote, 
+  onOpenQuickSale,
   onOpenNewRestock,
   onOpenEditNote,
   onOpenPrintNote,
@@ -164,9 +166,16 @@ export default function SalesDashboard({
     .slice(0, 6);
 
   const kpis = salesData.kpis;
-  const collectionRate = kpis.total_sales > 0 
-    ? Math.round((kpis.total_collected / kpis.total_sales) * 100) 
+  const isSellerOnly = currentUser?.role === 'VENTAS';
+  const displaySales = isSellerOnly ? Number(kpis.my_daily_sales || 0) : Number(kpis.total_sales || 0);
+  const displayCollected = isSellerOnly ? Number(kpis.my_daily_collected || 0) : Number(kpis.total_collected || 0);
+  const displayReceivable = isSellerOnly ? Number(kpis.my_daily_receivable || 0) : Number(kpis.total_receivable || 0);
+  const displayNotesCount = isSellerOnly ? Number(kpis.my_daily_notes_count || 0) : Number(kpis.total_notes || 0);
+  const displayPendingCount = isSellerOnly ? Number(kpis.my_daily_pending_count || 0) : debtNotes.length;
+  const collectionRate = displaySales > 0 
+    ? Math.round((displayCollected / displaySales) * 100) 
     : 0;
+  const handleQuickSaleClick = onOpenQuickSale || onOpenNewNote;
 
   const formatBs = (v) => Number(v || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -188,26 +197,26 @@ export default function SalesDashboard({
   return (
     <div className="space-y-5 sm:space-y-6 animate-fade-in">
       
-      {/* 1. Header con Saludo y Acción Rápida */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-gradient-to-r from-orange-500/10 via-amber-500/5 to-transparent p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-orange-500/20">
+      {/* 1. Header con Saludo y Botón Principal Grande de NOTA RÁPIDA */}
+      <div className="dash-hero-banner flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-6">
         <div>
-          <div className="flex items-center gap-2 text-[11px] sm:text-xs font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider mb-1">
-            <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+          <div className="flex items-center gap-2 text-[11px] sm:text-xs font-extrabold text-amber-300 uppercase tracking-wider mb-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>Portal Comercial de Tienda & Ventas</span>
           </div>
-          <h1 className="text-lg sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-xl sm:text-3xl font-black text-white tracking-tight m-0" style={{ color: '#ffffff' }}>
             Hola, {currentUser?.name ? currentUser.name.split(' ')[0] : 'Vendedor'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 capitalize">
-            {todayLabel} • Emisión de notas, cobros en tienda y cuentas de clientes
+          <p className="text-xs sm:text-sm text-slate-200 mt-1 capitalize m-0">
+            {todayLabel} • Ventas en mostrador, despachos y cuentas de clientes
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap w-full sm:w-auto">
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap w-full sm:w-auto">
           <button
             type="button"
             onClick={() => onSelectTab && onSelectTab('weekly')}
-            className="hidden sm:inline-flex btn btn-secondary px-4 py-2.5 rounded-2xl items-center justify-center gap-1.5 text-sm font-bold cursor-pointer border border-cyan-500/30 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10 shadow-xs"
+            className="hidden sm:inline-flex px-4 py-3 rounded-2xl items-center justify-center gap-1.5 text-xs font-extrabold cursor-pointer bg-white/12 hover:bg-white/20 border border-white/25 text-white transition-all"
             title="Ver la planilla de despachos semanal"
           >
             <CalendarDays size={15} />
@@ -216,52 +225,53 @@ export default function SalesDashboard({
 
           <button
             type="button"
-            onClick={onOpenNewNote}
-            className="btn btn-primary w-full sm:w-auto px-5 py-2.5 rounded-xl sm:rounded-2xl shadow-lg shadow-orange-500/25 flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold cursor-pointer"
+            onClick={handleQuickSaleClick}
+            className="w-full sm:w-auto px-6 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-[#FF8C00] via-[#f97316] to-[#ea580c] hover:from-[#ff9e1b] hover:to-[#f97316] text-white shadow-xl shadow-orange-500/35 border-2 border-amber-300/60 flex items-center justify-center gap-2.5 text-sm sm:text-base font-black cursor-pointer active:scale-[0.98] transition-all"
+            title="Abrir directo Venta Rápida en Tienda (Mostrador)"
           >
-            <Plus size={16} />
-            <span>Nueva Nota</span>
+            <Zap size={20} fill="#ffffff" className="shrink-0" />
+            <span>Nota Rápida (Tienda)</span>
           </button>
         </div>
       </div>
 
-      {/* 2. KPIs Comerciales del Vendedor (2x2 en móvil, 4 cols en horizontal/desktop) */}
+      {/* 2. KPIs Comerciales del Vendedor (Para VENTAS: solo SUS ventas del día; 2x2 en móvil, 4 cols en desktop) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
         
-        {/* Total Facturado */}
+        {/* Mis Ventas del Día / Ventas Totales */}
         <div 
           onClick={() => scrollToNotesSection('ALL')}
-          className="bg-white dark:bg-slate-900 p-3 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-3 cursor-pointer hover:border-orange-400 transition-colors"
+          className="dash-kpi-card dash-kpi-orange !p-3 sm:!p-4 flex flex-row items-center gap-2.5 sm:gap-3 cursor-pointer"
         >
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-orange-500/10 text-orange-600 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30 flex items-center justify-center shrink-0">
             <DollarSign size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-tight leading-tight block">
-              Ventas Totales
+            <span className="text-[10px] sm:text-xs font-extrabold text-orange-800 dark:text-orange-300 uppercase tracking-tight leading-tight block">
+              {isSellerOnly ? 'Mis Ventas Hoy' : 'Ventas Totales'}
             </span>
             <div className="text-sm sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5 font-mono truncate">
-              Bs {formatNumber(kpis.total_sales)}
+              Bs {formatNumber(displaySales)}
             </div>
-            <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium block truncate">
-              {kpis.total_notes} notas emitidas
+            <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-bold block truncate">
+              {displayNotesCount} {isSellerOnly ? 'notas mías hoy' : 'notas emitidas'}
             </span>
           </div>
         </div>
 
         {/* Cobrado / Recaudado */}
-        <div className="bg-white dark:bg-slate-900 p-3 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-3">
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+        <div className="dash-kpi-card dash-kpi-emerald !p-3 sm:!p-4 flex flex-row items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/30 flex items-center justify-center shrink-0">
             <CheckCircle2 size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-tight leading-tight block">
-              Cobrado Real
+            <span className="text-[10px] sm:text-xs font-extrabold text-emerald-800 dark:text-emerald-300 uppercase tracking-tight leading-tight block">
+              {isSellerOnly ? 'Mi Cobrado Hoy' : 'Cobrado Real'}
             </span>
-            <div className="text-sm sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5 font-mono truncate">
-              Bs {formatNumber(kpis.total_collected)}
+            <div className="text-sm sm:text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-0.5 font-mono truncate">
+              Bs {formatNumber(displayCollected)}
             </div>
-            <span className="text-[10px] sm:text-[11px] text-emerald-600/80 font-bold block truncate">
+            <span className="text-[10px] sm:text-[11px] text-emerald-700/90 dark:text-emerald-400 font-bold block truncate">
               {collectionRate}% recaudado
             </span>
           </div>
@@ -270,20 +280,20 @@ export default function SalesDashboard({
         {/* Por Cobrar / Crédito (Clic lleva directo a Notas con Deuda) */}
         <div 
           onClick={() => scrollToNotesSection('DEBT')}
-          className="bg-white dark:bg-slate-900 p-3 sm:p-5 rounded-2xl border border-rose-200 dark:border-rose-900/50 shadow-xs flex items-center gap-2.5 sm:gap-3 cursor-pointer hover:border-rose-500 transition-colors"
+          className="dash-kpi-card !p-3 sm:!p-4 flex flex-row items-center gap-2.5 sm:gap-3 cursor-pointer bg-gradient-to-br from-rose-50 to-rose-100/90 dark:from-rose-950/40 dark:to-rose-900/25 border border-rose-300 dark:border-rose-500/40 border-l-[5px] border-l-rose-500"
         >
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-rose-500/10 text-rose-600 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-md shadow-rose-500/30 flex items-center justify-center shrink-0">
             <Clock size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] sm:text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-tight leading-tight block">
-              Con Deuda
+            <span className="text-[10px] sm:text-xs font-extrabold text-rose-700 dark:text-rose-300 uppercase tracking-tight leading-tight block">
+              {isSellerOnly ? 'Mi Saldo Hoy' : 'Con Deuda'}
             </span>
-            <div className="text-sm sm:text-2xl font-black text-rose-600 dark:text-rose-400 mt-0.5 font-mono truncate">
-              Bs {formatNumber(kpis.total_receivable)}
+            <div className="text-sm sm:text-2xl font-black text-rose-700 dark:text-rose-300 mt-0.5 font-mono truncate">
+              Bs {formatNumber(displayReceivable)}
             </div>
-            <span className="text-[10px] sm:text-[11px] text-rose-600 font-bold block truncate">
-              {debtNotes.length} por cobrar
+            <span className="text-[10px] sm:text-[11px] text-rose-700 dark:text-rose-400 font-bold block truncate">
+              {displayPendingCount} por cobrar
             </span>
           </div>
         </div>
@@ -291,19 +301,19 @@ export default function SalesDashboard({
         {/* Cartera Activa */}
         <div 
           onClick={onOpenCustomers}
-          className="bg-white dark:bg-slate-900 p-3 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-2.5 sm:gap-3 cursor-pointer hover:border-indigo-400 transition-colors"
+          className="dash-kpi-card dash-kpi-violet !p-3 sm:!p-4 flex flex-row items-center gap-2.5 sm:gap-3 cursor-pointer"
         >
-          <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-md shadow-indigo-500/30 flex items-center justify-center shrink-0">
             <Users size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-tight leading-tight block">
+            <span className="text-[10px] sm:text-xs font-extrabold text-violet-800 dark:text-violet-300 uppercase tracking-tight leading-tight block">
               Clientes
             </span>
             <div className="text-sm sm:text-xl font-black text-slate-900 dark:text-white mt-0.5 leading-tight">
               Cartera
             </div>
-            <span className="text-[10px] sm:text-[11px] text-indigo-600 dark:text-indigo-400 font-bold inline-flex items-center gap-1">
+            <span className="text-[10px] sm:text-[11px] text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1">
               <span>Abrir</span>
               <ArrowRight size={11} />
             </span>
@@ -316,19 +326,19 @@ export default function SalesDashboard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <button
           type="button"
-          onClick={onOpenNewNote}
-          className="p-3.5 sm:p-4 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-left flex items-center justify-between transition-all shadow-md shadow-orange-500/20 cursor-pointer"
+          onClick={handleQuickSaleClick}
+          className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#FF8C00] to-[#ea580c] hover:from-[#ff9d1a] hover:to-[#f97316] text-white font-bold text-left flex items-center justify-between transition-all shadow-lg shadow-orange-500/25 cursor-pointer active:scale-[0.98]"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-              <Plus size={20} />
+            <div className="w-11 h-11 rounded-xl bg-white/25 flex items-center justify-center shrink-0">
+              <Zap size={22} fill="#ffffff" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-black truncate">Emitir Nota de Venta</div>
-              <div className="text-[11px] text-white/85 truncate">Crear pedido por caja o unidad</div>
+              <div className="text-sm sm:text-base font-black truncate">Nota Rápida (Tienda)</div>
+              <div className="text-[11px] text-white/90 truncate">Venta directa en mostrador al instante</div>
             </div>
           </div>
-          <ArrowRight size={17} className="shrink-0" />
+          <ArrowRight size={18} className="shrink-0" />
         </button>
 
         {onOpenNewRestock && (

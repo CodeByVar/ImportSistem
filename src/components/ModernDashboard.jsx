@@ -15,6 +15,7 @@ export default function ModernDashboard({
   containers = [],
   onOpenNewMovement, 
   onOpenNewNote, 
+  onOpenQuickSale,
   onOpenNewRestock,
   onOpenEditNote,
   onOpenPrintNote,
@@ -263,6 +264,7 @@ export default function ModernDashboard({
         <SalesDashboard
           products={products}
           onOpenNewNote={onOpenNewNote}
+          onOpenQuickSale={onOpenQuickSale}
           onOpenNewRestock={onOpenNewRestock}
           onOpenEditNote={onOpenEditNote}
           onOpenPrintNote={onOpenPrintNote}

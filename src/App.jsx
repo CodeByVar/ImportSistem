@@ -363,6 +363,12 @@ export default function App() {
                   setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}
+                onOpenQuickSale={(targetDate) => {
+                  setEditNoteData(null);
+                  setNewNoteInitialType('VENTA_RAPIDA');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
+                  setIsNewNoteModalOpen(true);
+                }}
                 onOpenNewRestock={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('REPOSICION_TIENDA');
@@ -401,6 +407,12 @@ export default function App() {
                 onOpenNewNote={(targetDate) => {
                   setEditNoteData(null);
                   setNewNoteInitialType('VENTA');
+                  setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
+                  setIsNewNoteModalOpen(true);
+                }}
+                onOpenQuickSale={(targetDate) => {
+                  setEditNoteData(null);
+                  setNewNoteInitialType('VENTA_RAPIDA');
                   setNewNoteDefaultDate(typeof targetDate === 'string' ? targetDate : '');
                   setIsNewNoteModalOpen(true);
                 }}

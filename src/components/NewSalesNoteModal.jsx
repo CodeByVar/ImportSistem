@@ -622,15 +622,18 @@ export default function NewSalesNoteModal({
       } else {
         const startAsRestock = initialNoteType === 'REPOSICION_TIENDA';
         const startAsQuote = initialNoteType === 'COTIZACION';
+        const startAsQuickSale = initialNoteType === 'VENTA_RAPIDA';
         setIsRestockMode(startAsRestock);
         setIsQuoteMode(startAsQuote);
-        setDispatchChannel('ALMACEN');
+        setDispatchChannel(startAsQuickSale ? 'VENTA_RAPIDA_TIENDA' : 'ALMACEN');
         setAllowPendingArrival(false);
         setRestockShift('MAÑANA');
         setSelectedCustomer(
           startAsRestock
             ? { id: null, name: 'REPOSICIÓN TIENDA CENTRAL', phone: '', address: 'TIENDA CENTRAL', code: 'INTERNO' }
-            : null
+            : startAsQuickSale
+              ? { id: null, name: '', phone: '', address: 'EN TIENDA', code: 'TIENDA' }
+              : null
         );
         setCustomerSearch('');
         setIsCreatingCustomer(false);
@@ -648,32 +651,48 @@ export default function NewSalesNoteModal({
         setMergeFeedback('');
         const activeCreator = getActiveSessionUserName();
         setSellerName(activeCreator);
-        setDeliveryType(startAsRestock ? 'Reposición a Tienda' : 'A su tienda');
-        setDestination(startAsRestock ? 'TIENDA CENTRAL' : '');
+        setDeliveryType(
+          startAsRestock
+            ? 'Reposición a Tienda'
+            : startAsQuickSale
+              ? 'Venta Rápida en Tienda (Mostrador)'
+              : 'A su tienda'
+        );
+        setDestination(
+          startAsRestock
+            ? 'TIENDA CENTRAL'
+            : startAsQuickSale
+              ? 'EN TIENDA'
+              : ''
+        );
         setDeliveryLocationUrl('');
         setNotes('');
         setErrorMessage('');
+        const firstRowId = Date.now();
         setItems([
           {
-            id: Date.now(),
+            id: firstRowId,
             product_id: null,
             sku: '',
             description: '',
             unit_med: 'UNI',
-            sale_mode: 'CAJA',
+            sale_mode: startAsQuickSale ? 'UNIDAD' : 'CAJA',
             boxes_count: 1,
             units_per_box: 1,
             quantity: 1,
             unit_price: '',
-            price_type: 'caja',
+            price_type: startAsQuickSale ? 'mayor' : 'caja',
             wholesale_price: 0,
             box_price: 0,
             special_price: 0,
             sale_price: 0,
-            warehouse_source: 'ALMACEN',
+            warehouse_source: startAsQuickSale ? 'TIENDA' : 'ALMACEN',
             stock_now: 0
           }
         ]);
+        if (startAsQuickSale) {
+          setFocusRowId(firstRowId);
+        }
         setExistingPayments([]);
         setNewPayments([
           {
