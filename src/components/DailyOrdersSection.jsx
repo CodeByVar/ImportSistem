@@ -2288,35 +2288,26 @@ export default function DailyOrdersSection({
         marginTop: '16px'
       }}>
         {/* 1. PENDIENTES POR ENTREGAR */}
-        <div style={{
-          background: 'var(--bg-subtle-box)',
-          border: '1px solid rgba(244, 63, 94, 0.25)',
-          borderRadius: '12px',
-          padding: '16px'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '12px'
-          }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--rose-danger)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div className="aux-panel aux-panel-rose">
+          <div className="aux-panel-header">
+            <div className="aux-panel-title">
+              <Clock size={15} />
               <span>PENDIENTES POR ENTREGAR</span>
-              <span className="badge badge-rose" style={{ fontSize: '0.68rem' }}>{pendientesList.length}</span>
+              <span className="aux-panel-count">{pendientesList.length}</span>
             </div>
             <button
+              type="button"
               onClick={() => handleAddSideItem('PENDIENTES')}
-              className="btn btn-secondary"
-              style={{ fontSize: '0.72rem', padding: '4px 8px', gap: '4px' }}
+              className="aux-panel-btn"
             >
               <Plus size={12} />
               <span>Añadir</span>
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="aux-panel-body">
             {pendientesList.length === 0 ? (
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px 0' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '16px 6px', fontWeight: 600 }}>
                 Sin entregas pendientes registradas
               </div>
             ) : (
@@ -2326,14 +2317,11 @@ export default function DailyOrdersSection({
                 return (
                   <div
                     key={idx}
+                    className="aux-panel-item"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '5px',
-                      padding: '7px 8px',
-                      borderRadius: '10px',
-                      background: 'rgba(244, 63, 94, 0.04)',
-                      border: '1px solid rgba(244, 63, 94, 0.16)'
+                      gap: '5px'
                     }}
                   >
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -2402,35 +2390,26 @@ export default function DailyOrdersSection({
         </div>
 
         {/* 2. LISTAS POR HACER */}
-        <div style={{
-          background: 'var(--bg-subtle-box)',
-          border: '1px solid rgba(99, 102, 241, 0.25)',
-          borderRadius: '12px',
-          padding: '16px'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '12px'
-          }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--indigo-brand)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div className="aux-panel aux-panel-indigo">
+          <div className="aux-panel-header">
+            <div className="aux-panel-title">
+              <ClipboardList size={15} />
               <span>LISTAS POR HACER</span>
-              <span className="badge badge-indigo" style={{ fontSize: '0.68rem' }}>{tareasHacerList.length}</span>
+              <span className="aux-panel-count">{tareasHacerList.length}</span>
             </div>
             <button
+              type="button"
               onClick={() => handleAddSideItem('LISTAS_HACER')}
-              className="btn btn-secondary"
-              style={{ fontSize: '0.72rem', padding: '4px 8px', gap: '4px' }}
+              className="aux-panel-btn"
             >
               <Plus size={12} />
               <span>Añadir</span>
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="aux-panel-body">
             {tareasHacerList.length === 0 ? (
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px 0' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '16px 6px', fontWeight: 600 }}>
                 Sin tareas logísticas en lista
               </div>
             ) : (
@@ -2440,14 +2419,11 @@ export default function DailyOrdersSection({
                 return (
                   <div
                     key={idx}
+                    className="aux-panel-item"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '5px',
-                      padding: '7px 8px',
-                      borderRadius: '10px',
-                      background: 'rgba(99, 102, 241, 0.04)',
-                      border: '1px solid rgba(99, 102, 241, 0.16)'
+                      gap: '5px'
                     }}
                   >
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -2506,35 +2482,26 @@ export default function DailyOrdersSection({
         </div>
 
         {/* 3. CORRECCIONES DE NOTAS */}
-        <div style={{
-          background: 'var(--bg-subtle-box)',
-          border: '1px solid rgba(245, 158, 11, 0.25)',
-          borderRadius: '12px',
-          padding: '16px'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '12px'
-          }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--amber-warning)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div className="aux-panel aux-panel-amber">
+          <div className="aux-panel-header">
+            <div className="aux-panel-title">
+              <AlertCircle size={15} />
               <span>CORRECCIONES DE NOTAS</span>
-              <span className="badge badge-amber" style={{ fontSize: '0.68rem' }}>{correccionesList.length}</span>
+              <span className="aux-panel-count">{correccionesList.length}</span>
             </div>
             <button
+              type="button"
               onClick={() => handleAddSideItem('CORRECCIONES')}
-              className="btn btn-secondary"
-              style={{ fontSize: '0.72rem', padding: '4px 8px', gap: '4px' }}
+              className="aux-panel-btn"
             >
               <Plus size={12} />
               <span>Añadir</span>
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="aux-panel-body">
             {correccionesList.length === 0 ? (
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px 0' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '16px 6px', fontWeight: 600 }}>
                 Sin correcciones registradas para hoy
               </div>
             ) : (
@@ -2544,14 +2511,11 @@ export default function DailyOrdersSection({
                 return (
                   <div
                     key={idx}
+                    className="aux-panel-item"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '5px',
-                      padding: '7px 8px',
-                      borderRadius: '10px',
-                      background: 'rgba(245, 158, 11, 0.05)',
-                      border: '1px solid rgba(245, 158, 11, 0.2)'
+                      gap: '5px'
                     }}
                   >
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -2611,35 +2575,19 @@ export default function DailyOrdersSection({
         </div>
 
         {/* 4. NOTAS EN ESPERA DE RESERVA (PRE-RESERVAS POR CAMIÓN QUE ESTÁ LLEGANDO) */}
-        <div style={{
-          background: 'var(--bg-subtle-box)',
-          border: '1.5px solid rgba(6, 182, 212, 0.35)',
-          borderRadius: '12px',
-          padding: '16px',
-          display: 'flex',
-          flexDirection: 'column'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '12px',
-            flexWrap: 'wrap',
-            gap: '8px'
-          }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--cyan-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Truck size={15} color="var(--cyan-primary)" />
+        <div className="aux-panel aux-panel-cyan">
+          <div className="aux-panel-header">
+            <div className="aux-panel-title">
+              <Truck size={15} />
               <span>NOTAS EN ESPERA DE RESERVA</span>
-              <span className="badge badge-cyan" style={{ fontSize: '0.68rem', background: 'rgba(6, 182, 212, 0.18)', color: 'var(--cyan-primary)', border: '1px solid rgba(6, 182, 212, 0.35)' }}>
-                {totalEsperaCount}
-              </span>
+              <span className="aux-panel-count">{totalEsperaCount}</span>
             </div>
             <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
               {onNavigateToContainers && (
                 <button
+                  type="button"
                   onClick={onNavigateToContainers}
-                  className="btn btn-secondary"
-                  style={{ fontSize: '0.70rem', padding: '3px 7px', gap: '4px', color: 'var(--text-muted)' }}
+                  className="aux-panel-btn"
                   title="Ver módulo de Camiones y Embarques"
                 >
                   <ExternalLink size={11} />
@@ -2647,9 +2595,9 @@ export default function DailyOrdersSection({
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => handleAddSideItem('ESPERA_RESERVA')}
-                className="btn btn-secondary"
-                style={{ fontSize: '0.72rem', padding: '4px 8px', gap: '4px' }}
+                className="aux-panel-btn"
                 title="Añadir nota manual en espera"
               >
                 <Plus size={12} />
@@ -2658,14 +2606,14 @@ export default function DailyOrdersSection({
             </div>
           </div>
 
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-            maxHeight: truckGroups.length > 0 ? '340px' : 'none',
-            overflowY: truckGroups.length > 0 ? 'auto' : 'visible',
-            paddingRight: '4px'
-          }}>
+          <div
+            className="aux-panel-body"
+            style={{
+              gap: '10px',
+              maxHeight: truckGroups.length > 0 ? '340px' : 'none',
+              overflowY: truckGroups.length > 0 ? 'auto' : 'visible'
+            }}
+          >
             {/* Si no hay nada */}
             {truckGroups.length === 0 && esperaReservaSideList.length === 0 ? (
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '16px 0' }}>
@@ -2821,14 +2769,11 @@ export default function DailyOrdersSection({
                   return (
                     <div
                       key={idx}
+                      className="aux-panel-item"
                       style={{
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '5px',
-                        padding: '7px 8px',
-                        borderRadius: '10px',
-                        background: 'rgba(6, 182, 212, 0.05)',
-                        border: '1px solid rgba(6, 182, 212, 0.2)'
+                        gap: '5px'
                       }}
                     >
                       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -2889,51 +2834,18 @@ export default function DailyOrdersSection({
         </div>
 
         {/* 5. COTIZACIONES EN ESPERA DE CONFIRMACIÓN */}
-        <div style={{
-          background: 'var(--bg-subtle-box)',
-          border: '1.5px solid rgba(13, 148, 136, 0.35)',
-          borderRadius: '12px',
-          padding: '16px'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '8px',
-            marginBottom: '12px'
-          }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f766e', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div className="aux-panel aux-panel-teal">
+          <div className="aux-panel-header">
+            <div className="aux-panel-title">
               <FileText size={15} />
               <span>COTIZACIONES</span>
-              <span style={{
-                fontSize: '0.68rem',
-                fontWeight: 900,
-                padding: '2px 8px',
-                borderRadius: '999px',
-                background: 'rgba(13, 148, 136, 0.14)',
-                color: '#0f766e',
-                border: '1px solid rgba(13, 148, 136, 0.35)'
-              }}>
-                {activeQuotations.length}
-              </span>
+              <span className="aux-panel-count">{activeQuotations.length}</span>
             </div>
             {onOpenNewQuote && (
               <button
                 type="button"
                 onClick={onOpenNewQuote}
-                style={{
-                  fontSize: '0.72rem',
-                  padding: '4px 10px',
-                  gap: '4px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(13, 148, 136, 0.45)',
-                  background: 'rgba(13, 148, 136, 0.1)',
-                  color: '#0f766e',
-                  fontWeight: 800,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  cursor: 'pointer'
-                }}
+                className="aux-panel-btn"
                 title="Crear nueva Cotización / Proforma"
               >
                 <Plus size={12} />
@@ -2942,10 +2854,10 @@ export default function DailyOrdersSection({
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '340px', overflowY: 'auto' }}>
+          <div className="aux-panel-body" style={{ maxHeight: '340px', overflowY: 'auto' }}>
             {activeQuotations.length === 0 ? (
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '14px 4px' }}>
-                <FileText size={20} style={{ margin: '0 auto 5px', opacity: 0.45, color: '#0d9488' }} />
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', padding: '14px 4px', fontWeight: 600 }}>
+                <FileText size={20} style={{ margin: '0 auto 5px', opacity: 0.55, color: '#0d9488' }} />
                 Sin cotizaciones en espera. Se mantienen aquí hasta que el cliente confirme el pedido.
               </div>
             ) : (
@@ -2955,14 +2867,11 @@ export default function DailyOrdersSection({
                 return (
                   <div
                     key={q.id}
+                    className="aux-panel-item"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '6px',
-                      padding: '8px 10px',
-                      borderRadius: '10px',
-                      background: 'rgba(13, 148, 136, 0.06)',
-                      border: '1px solid rgba(13, 148, 136, 0.25)'
+                      gap: '6px'
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
