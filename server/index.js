@@ -44,7 +44,19 @@ app.use(securityHeaders);
 app.use(cors(createCorsOptions()));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use('/api', apiRateLimiter);
+app.use('/api', (req, res, next) => {
+  // Excluir el ping liviano de versión en vivo (solo lee un entero en RAM y sigue protegido por JWT abajo)
+  if (req.method === 'GET' && req.path === '/daily-orders/version') {
+    return next();
+  }
+  return apiRateLimiter(req, res, next);
+});
+
+// Versión en vivo (en memoria) para auto-sincronización automática en Orden del Día entre múltiples usuarios
+let dailyOrdersLiveVersion = Date.now();
+function bumpDailyOrdersLiveVersion() {
+  dailyOrdersLiveVersion = Date.now();
+}
 
 // Health Check (Public)
 app.get('/api/health', (req, res) => {
@@ -57,6 +69,30 @@ app.use('/api', (req, res, next) => {
     return next();
   }
   return requireAuth(req, res, next);
+});
+
+// Auto-notificar nueva versión en vivo cada vez que se crea/edita/entrega/cobra una nota, orden o embarque
+app.use('/api', (req, res, next) => {
+  if (
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+    (
+      req.path.startsWith('/sales-notes') ||
+      req.path.startsWith('/daily-orders') ||
+      req.path.startsWith('/containers')
+    )
+  ) {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        bumpDailyOrdersLiveVersion();
+      }
+    });
+  }
+  next();
+});
+
+// Endpoint ultra-liviano para detectar cambios en vivo sin recargar datos ni tocar SQLite
+app.get('/api/daily-orders/version', (req, res) => {
+  res.json({ success: true, version: dailyOrdersLiveVersion });
 });
 
 // Verify active session & return fresh user profile
@@ -5043,7 +5079,8 @@ app.get('/api/daily-orders', (req, res) => {
         truckReservations,
         preReservaSalesNotes,
         activeQuotations,
-        dailyRestockNote
+        dailyRestockNote,
+        liveVersion: dailyOrdersLiveVersion
       }
     });
   } catch (err) {

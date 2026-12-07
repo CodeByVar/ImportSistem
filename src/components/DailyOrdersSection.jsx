@@ -509,6 +509,9 @@ export default function DailyOrdersSection({
   const [autoSavedRowId, setAutoSavedRowId] = useState(null);
   const rowAutoSaveTimersRef = useRef({});
   const rowAutoSavePayloadsRef = useRef({});
+  const lastLiveVersionRef = useRef(null);
+  const pendingLiveRefreshRef = useRef(false);
+  const [autoSyncedPulse, setAutoSyncedPulse] = useState(false);
 
   // Candado estricto: determina si una fila vinculada a nota ya fue entregada y NO puede cambiar de estado
   const isRowDeliveredLocked = useCallback((row) => Boolean(
@@ -587,11 +590,13 @@ export default function DailyOrdersSection({
     }
   }, [sendRowAutoSave]);
 
-  // Fetch orders for active day
-  const fetchDailyOrders = useCallback(async () => {
+  // Fetch orders for active day (soporta modo silencioso para auto-sincronización en vivo sin parpadeo)
+  const fetchDailyOrders = useCallback(async ({ silent = false } = {}) => {
     if (!activeDay?.dateIso) return;
-    setIsLoading(true);
-    setErrorMsg('');
+    if (!silent) {
+      setIsLoading(true);
+      setErrorMsg('');
+    }
     try {
       const res = await fetch(`/api/daily-orders?date=${activeDay.dateIso}`).then(r => r.json());
       if (res.success) {
@@ -619,19 +624,85 @@ export default function DailyOrdersSection({
         setPreReservaSalesNotes(res.data.preReservaSalesNotes || []);
         setActiveQuotations(res.data.activeQuotations || []);
         setDailyRestockNote(res.data.dailyRestockNote || null);
-      } else {
+        if (res.data.liveVersion) {
+          lastLiveVersionRef.current = res.data.liveVersion;
+        }
+        pendingLiveRefreshRef.current = false;
+        if (silent) {
+          setAutoSyncedPulse(true);
+          setTimeout(() => setAutoSyncedPulse(false), 2400);
+        }
+      } else if (!silent) {
         throw new Error(res.error || 'Error al cargar orden del día');
       }
     } catch (err) {
-      setErrorMsg(err.message);
+      if (!silent) {
+        setErrorMsg(err.message);
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) {
+        setIsLoading(false);
+      }
     }
   }, [activeDay]);
 
   useEffect(() => {
     fetchDailyOrders();
   }, [fetchDailyOrders, refreshTrigger]);
+
+  // Auto-Sincronización Inteligente en Vivo: detecta nuevas notas/cambios cada 8s (y al volver a la pestaña) sin interrumpir si el usuario está escribiendo
+  useEffect(() => {
+    if (!activeDay?.dateIso) return undefined;
+
+    const isUserBusyEditing = () => {
+      if (isSaving || deliveryModalRow) return true;
+      if (Object.keys(rowAutoSaveTimersRef.current).length > 0) return true;
+      const el = document.activeElement;
+      if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return true;
+      return false;
+    };
+
+    const checkLiveUpdates = async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (pendingLiveRefreshRef.current && !isUserBusyEditing()) {
+        await fetchDailyOrders({ silent: true });
+        return;
+      }
+      try {
+        const res = await fetch('/api/daily-orders/version').then(r => r.json());
+        if (res?.success && res.version) {
+          if (lastLiveVersionRef.current === null) {
+            lastLiveVersionRef.current = res.version;
+            return;
+          }
+          if (res.version !== lastLiveVersionRef.current) {
+            if (isUserBusyEditing()) {
+              pendingLiveRefreshRef.current = true;
+            } else {
+              await fetchDailyOrders({ silent: true });
+            }
+          }
+        }
+      } catch {
+        // silencioso si hay micro-corte de red
+      }
+    };
+
+    const intervalId = setInterval(checkLiveUpdates, 8000);
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkLiveUpdates();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+    };
+  }, [activeDay?.dateIso, fetchDailyOrders, isSaving, deliveryModalRow]);
 
   // Open full Sales Note modal in Edit or Print mode
   const handleOpenSalesNote = async (salesNoteId) => {
@@ -1100,15 +1171,22 @@ export default function DailyOrdersSection({
           )}
 
           <button
+            type="button"
             onClick={handleSyncNotes}
             disabled={isSaving}
-            className="btn btn-secondary text-xs py-1.5 sm:py-2 px-2.5 sm:px-3 gap-1.5 flex-1 sm:flex-none justify-center text-slate-700 dark:text-slate-200"
-            title="Sincronizar automáticamente las notas de venta creadas en esta fecha"
+            className="py-1.5 sm:py-2 px-3 sm:px-3.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/25 flex-1 sm:flex-none cursor-pointer transition-all active:scale-95 disabled:opacity-60"
+            title="Auto-actualización en vivo activa cada 8s — Toca aquí si deseas forzar la sincronización ahora"
           >
-            <RefreshCw size={14} className={isSaving ? 'animate-spin' : ''} color="var(--cyan-primary)" />
-            <span>Sincronizar</span>
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                autoSyncedPulse ? 'bg-emerald-300 animate-ping' : 'bg-emerald-300'
+              }`}
+              title="Sincronización automática en vivo activa"
+            />
+            <RefreshCw size={14} className={isSaving || autoSyncedPulse ? 'animate-spin' : ''} />
+            <span>{autoSyncedPulse ? 'Actualizado' : 'Sincronizar'}</span>
             {dateSalesNotes.length > 0 && (
-              <span className="badge badge-cyan text-[10px] py-0 px-1.5">
+              <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px] font-black leading-none border border-white/30">
                 {dateSalesNotes.length}
               </span>
             )}
