@@ -568,13 +568,13 @@ export default function UsersModal({
                 {/* Código PIN */}
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    {editingUserId ? 'NUEVO PIN (opcional — vacío mantiene el actual)' : 'PIN DE ACCESO (mín. 4 dígitos) *'}
+                    {editingUserId ? 'NUEVO PIN / CONTRASEÑA (opcional — vacío mantiene el actual)' : 'PIN / CONTRASEÑA DE ACCESO (mín. 4 caracteres) *'}
                   </label>
                   <input
                     type="password"
                     required={!editingUserId}
-                    maxLength={16}
-                    placeholder={editingUserId ? '•••• (Sin cambios)' : 'Ej. 4829'}
+                    maxLength={32}
+                    placeholder={editingUserId ? '•••• (Sin cambios)' : 'Ej. 4829 o clave segura'}
                     value={formData.pin_code}
                     onChange={e => setFormData({ ...formData, pin_code: e.target.value })}
                     className="mono"

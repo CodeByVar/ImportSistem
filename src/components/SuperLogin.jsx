@@ -289,7 +289,7 @@ export default function SuperLogin({ onLoginSuccess }) {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label htmlFor="login-pin" className="text-xs font-bold text-[#0D0D0D]">
-                    PIN de acceso
+                    PIN / Contraseña de acceso
                   </label>
                   <button
                     type="button"
@@ -304,12 +304,11 @@ export default function SuperLogin({ onLoginSuccess }) {
                   <input
                     id="login-pin"
                     type={showPin ? 'text' : 'password'}
-                    inputMode="numeric"
                     autoComplete="current-password"
                     value={pinCode}
                     onChange={(e) => setPinCode(e.target.value)}
-                    placeholder={DEMO_MODE ? 'No requerido en Modo Demo' : 'Ingresa tu PIN de 4 dígitos'}
-                    maxLength={6}
+                    placeholder={DEMO_MODE ? 'No requerido en Modo Demo' : 'Ingresa tu PIN o contraseña'}
+                    maxLength={32}
                     required={!DEMO_MODE}
                     className="w-full bg-[#F8F8FA] border border-neutral-200 rounded-xl pl-10 pr-10 py-2.5 text-sm text-[#0D0D0D] placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#FF8C00] focus:bg-white focus:border-transparent transition-all font-semibold"
                   />
