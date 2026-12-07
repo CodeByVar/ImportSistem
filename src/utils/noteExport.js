@@ -302,37 +302,100 @@ export async function renderNoteToCanvas(note) {
   let y = PAD;
 
   // ==================== 1. HEADER CORPORATIVO ====================
+  const logoPillX = PAD;
+  const logoPillY = y + 1;
+  const logoPillW = 218;
+  const logoPillH = 68;
+
+  // Fondo oscuro redondeado estilo pastilla con borde dorado (como el logo corporativo Rivero)
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  drawRoundedRect(ctx, logoPillX, logoPillY, logoPillW, logoPillH, 18);
+  ctx.fillStyle = '#0E1015';
+  ctx.fill();
+  ctx.restore();
+
+  drawRoundedRect(ctx, logoPillX, logoPillY, logoPillW, logoPillH, 18);
+  ctx.strokeStyle = '#9A5B13';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
   if (logoImg) {
-    const maxLogoW = 212;
-    const maxLogoH = 66;
-    const ratio = Math.min(maxLogoW / logoImg.width, maxLogoH / logoImg.height);
-    const drawW = logoImg.width * ratio;
-    const drawH = logoImg.height * ratio;
-    ctx.drawImage(logoImg, PAD, y + (68 - drawH) / 2, drawW, drawH);
+    // Recortar automáticamente los márgenes transparentes del PNG (1121x1403) para que el logo salga GRANDE y nítido
+    const tmp = document.createElement('canvas');
+    tmp.width = logoImg.width;
+    tmp.height = logoImg.height;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(logoImg, 0, 0);
+    let sx = 0;
+    let sy = 0;
+    let sw = logoImg.width;
+    let sh = logoImg.height;
+    try {
+      const imgData = tctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      let minX = tmp.width;
+      let minY = tmp.height;
+      let maxX = 0;
+      let maxY = 0;
+      for (let py = 0; py < tmp.height; py += 2) {
+        const rowOff = py * tmp.width * 4;
+        for (let px = 0; px < tmp.width; px += 2) {
+          if (imgData[rowOff + px * 4 + 3] > 16) {
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
+        }
+      }
+      if (maxX > minX && maxY > minY) {
+        sx = Math.max(0, minX - 4);
+        sy = Math.max(0, minY - 4);
+        sw = Math.min(tmp.width - sx, (maxX - minX) + 8);
+        sh = Math.min(tmp.height - sy, (maxY - minY) + 8);
+      }
+    } catch {
+      // fallback full image
+    }
+
+    const innerPadX = 12;
+    const innerPadY = 8;
+    const maxLogoW = logoPillW - innerPadX * 2;
+    const maxLogoH = logoPillH - innerPadY * 2;
+    const ratio = Math.min(maxLogoW / sw, maxLogoH / sh);
+    const drawW = sw * ratio;
+    const drawH = sh * ratio;
+    const drawX = logoPillX + (logoPillW - drawW) / 2;
+    const drawY = logoPillY + (logoPillH - drawH) / 2;
+    ctx.drawImage(logoImg, sx, sy, sw, sh, drawX, drawY, drawW, drawH);
   } else {
-    ctx.fillStyle = NAVY;
-    ctx.font = '900 22px Inter, Segoe UI, Arial, sans-serif';
-    ctx.fillText('IMPORTADORA RIVERO', PAD, y + 40);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 18px Inter, Segoe UI, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('IMPORTADORA RIVERO', logoPillX + logoPillW / 2, logoPillY + 41);
+    ctx.textAlign = 'left';
   }
 
   // Golden-orange vertical bar
   ctx.fillStyle = GOLD_BAR;
-  ctx.fillRect(PAD + 224, y + 6, 2.5, 58);
+  ctx.fillRect(PAD + 232, y + 6, 2.5, 58);
 
   // Subtitle block with orange mini vector icons
   ctx.fillStyle = NAVY;
   ctx.font = '900 15px Inter, Segoe UI, Arial, sans-serif';
-  ctx.fillText('VENTAS POR MAYOR Y MENOR', PAD + 240, y + 23);
+  ctx.fillText('VENTAS POR MAYOR Y MENOR', PAD + 246, y + 23);
 
-  drawMiniIcon(ctx, 'bolt', PAD + 246, y + 39, ORANGE);
+  drawMiniIcon(ctx, 'bolt', PAD + 252, y + 39, ORANGE);
   ctx.fillStyle = '#334155';
   ctx.font = '600 12px Inter, Segoe UI, Arial, sans-serif';
-  ctx.fillText('Herramientas Eléctricas, Manuales & Ferretería', PAD + 258, y + 43);
+  ctx.fillText('Herramientas Eléctricas, Manuales & Ferretería', PAD + 264, y + 43);
 
-  drawMiniIcon(ctx, 'pin', PAD + 246, y + 57, ORANGE);
+  drawMiniIcon(ctx, 'pin', PAD + 252, y + 57, ORANGE);
   ctx.fillStyle = '#334155';
   ctx.font = '600 12px Inter, Segoe UI, Arial, sans-serif';
-  ctx.fillText('Cochabamba, Bolivia', PAD + 258, y + 61);
+  ctx.fillText('Cochabamba, Bolivia', PAD + 264, y + 61);
 
   // Right: Iconic Slanted Deep Navy Pill + Vibrant Orange Right Accent
   const pillW = 248;
@@ -922,7 +985,7 @@ export async function generateNotePdfFile(note, paperSize = 'carta') {
 
   const pageW = 612;
   const pageH = paperSize === 'media-carta' ? 396 : 792;
-  const margin = 18;
+  const margin = 14;
   const usableW = pageW - margin * 2;
   const usableH = pageH - margin * 2;
 

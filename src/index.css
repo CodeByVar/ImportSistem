@@ -1013,6 +1013,11 @@ h1, h2, h3, h4, .font-heading {
     print-color-adjust: exact !important;
   }
 
+  body.printing-sale-note #printable-sale-note * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   header, nav, footer, .no-print, .btn {
     display: none !important;
   }

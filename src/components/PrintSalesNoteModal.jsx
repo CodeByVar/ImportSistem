@@ -584,20 +584,28 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                 {/* Left: Original Logo + Golden-Orange Divider + Commercial Subtitle */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
                   <div style={{
-                    height: '62px',
-                    width: '205px',
+                    height: '68px',
+                    width: '218px',
+                    borderRadius: '18px',
+                    background: '#0E1015',
+                    border: '2px solid #9A5B13',
+                    boxShadow: '0 3px 10px rgba(0, 0, 0, 0.22)',
                     overflow: 'hidden',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'flex-start',
-                    flexShrink: 0
+                    justifyContent: 'center',
+                    padding: '0 10px',
+                    flexShrink: 0,
+                    WebkitPrintColorAdjust: 'exact',
+                    printColorAdjust: 'exact'
                   }}>
                     <img
                       src="/logo-importadora-rivero.png"
                       alt="Importadora Rivero"
                       style={{
-                        width: '205px',
+                        width: '188px',
                         height: 'auto',
+                        maxWidth: 'none',
                         objectFit: 'contain',
                         display: 'block'
                       }}
