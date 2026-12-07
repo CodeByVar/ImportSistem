@@ -53,15 +53,15 @@ export default function FinancialChart({
 
   return (
     <div className="dash-section-card" style={{ justifyContent: 'space-between' }}>
-      {/* Header del Panel con Degradado Esmeralda */}
-      <div className="dash-section-header dash-section-header-emerald">
+      {/* Header del Panel con Degradado Naranja Rivero */}
+      <div className="dash-section-header dash-section-header-orange">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div style={{
             width: '34px',
             height: '34px',
             borderRadius: '10px',
             background: 'rgba(255, 255, 255, 0.22)',
-            border: '1px solid rgba(255, 255, 255, 0.35)',
+            border: '1px solid rgba(255, 255, 255, 0.4)',
             color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
@@ -73,7 +73,7 @@ export default function FinancialChart({
             <h3 className="font-heading" style={{ fontSize: '0.98rem', fontWeight: 900, color: '#ffffff', margin: 0 }}>
               Rendimiento Financiero Semestral
             </h3>
-            <span style={{ fontSize: '0.73rem', color: '#d1fae5' }}>
+            <span style={{ fontSize: '0.73rem', color: '#fff7ed', fontWeight: 600 }}>
               Evolución de ventas facturadas vs costos de mercadería
             </span>
           </div>
@@ -87,7 +87,7 @@ export default function FinancialChart({
             background: 'rgba(0, 0, 0, 0.18)',
             padding: '2px',
             borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.25)'
+            border: '1px solid rgba(255, 255, 255, 0.28)'
           }}>
             <button
               type="button"
@@ -99,7 +99,7 @@ export default function FinancialChart({
                 border: 'none',
                 cursor: 'pointer',
                 background: viewMode === 'bar' ? '#ffffff' : 'transparent',
-                color: viewMode === 'bar' ? '#047857' : '#d1fae5'
+                color: viewMode === 'bar' ? '#c2410c' : '#fff7ed'
               }}
             >
               <BarChart2 size={13} />
@@ -114,7 +114,7 @@ export default function FinancialChart({
                 border: 'none',
                 cursor: 'pointer',
                 background: viewMode === 'area' ? '#ffffff' : 'transparent',
-                color: viewMode === 'area' ? '#047857' : '#d1fae5'
+                color: viewMode === 'area' ? '#c2410c' : '#fff7ed'
               }}
             >
               <Activity size={13} />
@@ -128,7 +128,7 @@ export default function FinancialChart({
             background: 'rgba(0, 0, 0, 0.18)',
             padding: '2px',
             borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.25)'
+            border: '1px solid rgba(255, 255, 255, 0.28)'
           }}>
             {[
               { id: 'ALL', label: 'Todos' },
@@ -146,8 +146,8 @@ export default function FinancialChart({
                   fontWeight: 800,
                   border: 'none',
                   cursor: 'pointer',
-                  background: chartFilter === f.id ? (f.id === 'VENTAS' ? '#FF8C00' : f.id === 'COSTOS' ? '#0B2241' : '#ffffff') : 'transparent',
-                  color: chartFilter === f.id ? (f.id === 'ALL' ? '#047857' : '#ffffff') : '#ecfdf5',
+                  background: chartFilter === f.id ? (f.id === 'COSTOS' ? '#0B2241' : '#ffffff') : 'transparent',
+                  color: chartFilter === f.id ? (f.id === 'COSTOS' ? '#ffffff' : '#c2410c') : '#fff7ed',
                   transition: 'all 0.15s ease'
                 }}
               >
