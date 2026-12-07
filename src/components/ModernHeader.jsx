@@ -383,7 +383,7 @@ export default function ModernHeader({
   return (
     <>
       <header 
-        className="w-full bg-white dark:bg-slate-900 rounded-2xl sm:rounded-full shadow-[0_10px_35px_rgba(0,0,0,0.08)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.4)] border-2 border-slate-200/90 dark:border-slate-800 px-3 sm:px-8 lg:px-12 py-2.5 sm:py-3.5 min-h-[60px] sm:min-h-[72px] flex items-center justify-between gap-2 sm:gap-6 transition-all"
+        className="landscape-header w-full bg-white dark:bg-slate-900 rounded-2xl sm:rounded-full shadow-[0_10px_35px_rgba(0,0,0,0.08)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.4)] border-2 border-slate-200/90 dark:border-slate-800 px-3 sm:px-8 lg:px-12 py-2.5 sm:py-3.5 min-h-[60px] sm:min-h-[72px] flex items-center justify-between gap-2 sm:gap-6 transition-all"
       >
         {/* Left: Official Importadora Rivero Brand Logo */}
         <button
@@ -393,7 +393,7 @@ export default function ModernHeader({
           aria-label="Ir al dashboard de Importadora Rivero"
           title="Importadora Rivero — Simplificamos tu esfuerzo"
         >
-          <BrandLogo variant="capsule-dark" showSlogan={true} />
+          <BrandLogo variant="capsule-dark" showSlogan={true} className="landscape-logo" />
         </button>
 
         {/* Right: Actions & User Capsule */}
@@ -403,7 +403,7 @@ export default function ModernHeader({
             type="button"
             title="Buscador rápido del sistema (Módulos, Notas, Productos)"
             onClick={handleOpenSearch}
-            className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
+            className="landscape-header-btn w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
           >
             <Search size={14} strokeWidth={2.2} />
           </button>
@@ -413,7 +413,7 @@ export default function ModernHeader({
             type="button"
             title="Notificaciones de Orden del Día y Notas con Deuda"
             onClick={handleOpenNotifs}
-            className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors relative cursor-pointer shadow-2xs"
+            className="landscape-header-btn w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors relative cursor-pointer shadow-2xs"
           >
             <Bell size={14} strokeWidth={2.2} />
             {totalNotifCount > 0 && (
@@ -429,7 +429,7 @@ export default function ModernHeader({
               type="button"
               title="Cierre de Caja Diario & Gastos (Efectivo, QR Jaime/Betho y WhatsApp)"
               onClick={onOpenCashClosing}
-              className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-emerald-50 dark:bg-emerald-500/15 border-2 border-emerald-200/90 dark:border-emerald-500/40 flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors cursor-pointer shadow-2xs"
+              className="landscape-header-btn w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-emerald-50 dark:bg-emerald-500/15 border-2 border-emerald-200/90 dark:border-emerald-500/40 flex items-center justify-center text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors cursor-pointer shadow-2xs"
             >
               <Wallet size={15} strokeWidth={2.2} />
             </button>
@@ -441,7 +441,7 @@ export default function ModernHeader({
               type="button"
               title={theme === 'dark' ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'}
               onClick={toggleTheme}
-              className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-amber-500 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
+              className="landscape-header-btn w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-amber-500 dark:hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer shadow-2xs"
             >
               {theme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} />}
             </button>
@@ -451,7 +451,7 @@ export default function ModernHeader({
           <div 
             onClick={handleOpenProfile}
             title={`Mi Perfil: ${activeUser.name} (${getRoleLabel(activeUser.role)}) - Toca para editar foto, nombre o contraseña`}
-            className="flex items-center gap-2 sm:gap-3 pl-1.5 sm:pl-2 pr-2.5 sm:pr-4.5 py-1 sm:py-1.5 rounded-full bg-slate-50 dark:bg-slate-800/90 border-2 border-slate-200/90 dark:border-slate-700 hover:border-[#FF8C00]/60 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition-all cursor-pointer select-none shadow-xs ml-0.5 sm:ml-1 group"
+            className="landscape-profile-pill flex items-center gap-2 sm:gap-3 pl-1.5 sm:pl-2 pr-2.5 sm:pr-4.5 py-1 sm:py-1.5 rounded-full bg-slate-50 dark:bg-slate-800/90 border-2 border-slate-200/90 dark:border-slate-700 hover:border-[#FF8C00]/60 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition-all cursor-pointer select-none shadow-xs ml-0.5 sm:ml-1 group"
           >
             {activeUser.avatar_url ? (
               <img 
@@ -484,7 +484,7 @@ export default function ModernHeader({
               type="button"
               title="Bloquear terminal / Cerrar sesión"
               onClick={onLogout}
-              className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:border-rose-400/50 transition-colors cursor-pointer shadow-2xs"
+              className="landscape-header-btn w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:border-rose-400/50 transition-colors cursor-pointer shadow-2xs"
             >
               <Lock size={14} strokeWidth={2.2} />
             </button>
