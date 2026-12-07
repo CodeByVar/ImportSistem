@@ -268,8 +268,8 @@ ${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Cotización referencial.
 ---------------------------------------
 *Cliente:* ${note.customer_name}
 *Lugar de Entrega:* ${deliveryText}
-${note.delivery_location_url ? `*Ubicación Maps:* ${note.delivery_location_url}\n` : ''}*Fecha:* ${note.date}
-*Fecha Límite:* ${note.due_date || note.date}
+${note.delivery_location_url ? `*Ubicación Maps:* ${note.delivery_location_url}\n` : ''}*Fecha Pedido:* ${note.date}
+${note.delivery_date && note.delivery_date !== note.date ? `*Fecha Entrega:* ${note.delivery_date}\n` : ''}*Fecha Límite:* ${note.due_date || note.date}
 *Encargado:* ${note.seller_name || 'DANIEL'}
 
 *DETALLE DE MERCADERÍA:*
@@ -751,9 +751,28 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Calendar size={15} color="#0B2241" style={{ flexShrink: 0 }} />
-                    <span style={{ fontWeight: 700, color: '#475569', minWidth: '104px', fontSize: '0.73rem' }}>FECHA:</span>
+                    <span style={{ fontWeight: 700, color: '#475569', minWidth: '104px', fontSize: '0.73rem' }}>
+                      {(!isRestock && note.delivery_date && note.delivery_date !== note.date) ? 'F. PEDIDO:' : 'FECHA:'}
+                    </span>
                     <span style={{ fontWeight: 900, color: '#0B2241', fontFamily: "'JetBrains Mono', monospace" }}>{note.date}</span>
                   </div>
+                  {!isRestock && note.delivery_date && note.delivery_date !== note.date && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Calendar size={15} color="#0369A1" style={{ flexShrink: 0 }} />
+                      <span style={{ fontWeight: 800, color: '#0369A1', minWidth: '104px', fontSize: '0.73rem' }}>F. ENTREGA:</span>
+                      <span style={{
+                        fontWeight: 900,
+                        color: '#0369A1',
+                        background: '#E0F2FE',
+                        border: '1px solid #7DD3FC',
+                        padding: '1px 7px',
+                        borderRadius: '6px',
+                        fontFamily: "'JetBrains Mono', monospace"
+                      }}>
+                        {note.delivery_date}
+                      </span>
+                    </div>
+                  )}
                   {isRestock ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <CheckCircle2 size={15} color="#0B2241" style={{ flexShrink: 0 }} />

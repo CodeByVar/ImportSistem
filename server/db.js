@@ -159,6 +159,7 @@ export function initDatabase() {
       customer_phone TEXT,
       customer_address TEXT,
       date TEXT NOT NULL,
+      delivery_date TEXT,
       due_date TEXT,
       seller_name TEXT DEFAULT 'DANIEL',
       delivery_type TEXT DEFAULT 'A su tienda',
@@ -432,6 +433,10 @@ export function initDatabase() {
       } catch (e) {}
     }
   };
+  addSnCol('delivery_date', 'TEXT'); // Fecha programada de entrega (por defecto igual a date)
+  try {
+    db.exec(`UPDATE sales_notes SET delivery_date = date WHERE delivery_date IS NULL OR TRIM(delivery_date) = ''`);
+  } catch (e) {}
   addSnCol('delivery_status', "TEXT DEFAULT 'PENDIENTE'"); // 'PENDIENTE', 'EN PREPARACIÓN', 'ENTREGADO'
   addSnCol('stock_deducted', 'INTEGER DEFAULT 0'); // 1 si ya se descontó el stock al confirmar entrega
   addSnCol('delivered_at', 'TEXT'); // Fecha y hora de confirmación de entrega

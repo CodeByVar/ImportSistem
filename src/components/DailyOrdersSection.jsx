@@ -1531,6 +1531,31 @@ export default function DailyOrdersSection({
                                 <Pencil size={11} />
                               </span>
                             )}
+                            {row.note_date && activeDay?.dateIso && row.note_date !== activeDay.dateIso && (() => {
+                              const np = String(row.note_date).split('-');
+                              const shortOrderDate = np.length === 3 ? `${np[2]}/${np[1]}` : row.note_date;
+                              return (
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    padding: '2px 7px',
+                                    borderRadius: '999px',
+                                    flexShrink: 0,
+                                    fontWeight: 800,
+                                    background: 'rgba(14, 165, 233, 0.14)',
+                                    color: '#0369a1',
+                                    border: '1px solid rgba(14, 165, 233, 0.35)',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px'
+                                  }}
+                                  title={`Pedido tomado el ${row.note_date} y programado para entregar el ${activeDay.dateIso}`}
+                                >
+                                  <CalendarDays size={10} />
+                                  <span>Pedido {shortOrderDate}</span>
+                                </span>
+                              );
+                            })()}
                           </button>
 
                           {onOpenPrintNote && (
@@ -1997,6 +2022,19 @@ export default function DailyOrdersSection({
                               <span>{row.note_seller_name || supervisor}</span>
                             </span>
                           )}
+                          {row.note_date && activeDay?.dateIso && row.note_date !== activeDay.dateIso && (() => {
+                            const np = String(row.note_date).split('-');
+                            const shortOrderDate = np.length === 3 ? `${np[2]}/${np[1]}` : row.note_date;
+                            return (
+                              <span
+                                className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/20 border border-sky-300 dark:border-sky-500/40 text-sky-700 dark:text-sky-300 inline-flex items-center gap-1"
+                                title={`Pedido tomado el ${row.note_date} y programado para entrega el ${activeDay.dateIso}`}
+                              >
+                                <CalendarDays size={10} />
+                                <span>Pedido el {shortOrderDate}</span>
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
                     ) : (

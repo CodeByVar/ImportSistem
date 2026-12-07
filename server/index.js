@@ -361,7 +361,56 @@ app.get('/api/products', (req, res) => {
             WHERE sn.status IN ('PRE-RESERVA', 'RESERVA')
           ) sub
           WHERE sub.sku = p.sku
-        ) AS reserved_clients_summary
+        ) AS reserved_clients_summary,
+        COALESCE((
+          SELECT ROUND(SUM(sni.quantity), 4)
+          FROM sales_note_items sni
+          JOIN sales_notes sn ON sni.note_id = sn.id
+          WHERE sni.product_id = p.id
+            AND COALESCE(sn.note_type, 'VENTA') = 'VENTA'
+            AND COALESCE(sn.status, '') NOT IN ('ANULADO', 'COTIZACION', 'PRE-RESERVA', 'RESERVA')
+            AND COALESCE(sn.stock_deducted, 0) = 0
+            AND COALESCE(sn.delivery_status, 'PENDIENTE') != 'ENTREGADO'
+            AND UPPER(TRIM(COALESCE(sni.warehouse_source, 'ALMACEN'))) NOT IN ('TIENDA', 'TIENDA CENTRAL', 'MOSTRADOR')
+            AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RÁPIDA EN TIENDA%'
+            AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RAPIDA EN TIENDA%'
+            AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%RETIRO EN TIENDA%'
+            AND UPPER(COALESCE(sn.delivery_destination, '')) NOT IN ('EN TIENDA', 'MOSTRADOR TIENDA')
+        ), 0) AS committed_delivery_units,
+        COALESCE((
+          SELECT COUNT(DISTINCT sn.id)
+          FROM sales_note_items sni
+          JOIN sales_notes sn ON sni.note_id = sn.id
+          WHERE sni.product_id = p.id
+            AND COALESCE(sn.note_type, 'VENTA') = 'VENTA'
+            AND COALESCE(sn.status, '') NOT IN ('ANULADO', 'COTIZACION', 'PRE-RESERVA', 'RESERVA')
+            AND COALESCE(sn.stock_deducted, 0) = 0
+            AND COALESCE(sn.delivery_status, 'PENDIENTE') != 'ENTREGADO'
+            AND UPPER(TRIM(COALESCE(sni.warehouse_source, 'ALMACEN'))) NOT IN ('TIENDA', 'TIENDA CENTRAL', 'MOSTRADOR')
+            AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RÁPIDA EN TIENDA%'
+            AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RAPIDA EN TIENDA%'
+            AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%RETIRO EN TIENDA%'
+            AND UPPER(COALESCE(sn.delivery_destination, '')) NOT IN ('EN TIENDA', 'MOSTRADOR TIENDA')
+        ), 0) AS committed_delivery_notes,
+        (
+          SELECT GROUP_CONCAT(sub_c.client_info, ', ')
+          FROM (
+            SELECT sn.customer_name || ' (' || sn.note_code || ' · ' || COALESCE(NULLIF(TRIM(sn.delivery_date), ''), sn.date) || ')' AS client_info
+            FROM sales_note_items sni
+            JOIN sales_notes sn ON sni.note_id = sn.id
+            WHERE sni.product_id = p.id
+              AND COALESCE(sn.note_type, 'VENTA') = 'VENTA'
+              AND COALESCE(sn.status, '') NOT IN ('ANULADO', 'COTIZACION', 'PRE-RESERVA', 'RESERVA')
+              AND COALESCE(sn.stock_deducted, 0) = 0
+              AND COALESCE(sn.delivery_status, 'PENDIENTE') != 'ENTREGADO'
+              AND UPPER(TRIM(COALESCE(sni.warehouse_source, 'ALMACEN'))) NOT IN ('TIENDA', 'TIENDA CENTRAL', 'MOSTRADOR')
+              AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RÁPIDA EN TIENDA%'
+              AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RAPIDA EN TIENDA%'
+              AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%RETIRO EN TIENDA%'
+              AND UPPER(COALESCE(sn.delivery_destination, '')) NOT IN ('EN TIENDA', 'MOSTRADOR TIENDA')
+            GROUP BY sn.id
+          ) sub_c
+        ) AS committed_delivery_summary
       FROM products p
       WHERE 1=1
     `;
@@ -3177,6 +3226,40 @@ function resolveSalesItemQty(item) {
   };
 }
 
+// Apartado Inteligente: suma dinámica de unidades comprometidas en notas de venta de Almacén pendientes de entrega
+// (se libera automáticamente al entregar/descontar stock, anular o editar la nota — cero doble descuento).
+function getCommittedDeliveryMap(excludeNoteId = null) {
+  const sql = `
+    SELECT sni.product_id, ROUND(SUM(sni.quantity), 4) AS committed_qty
+    FROM sales_note_items sni
+    JOIN sales_notes sn ON sni.note_id = sn.id
+    WHERE sni.product_id IS NOT NULL
+      AND COALESCE(sn.note_type, 'VENTA') = 'VENTA'
+      AND COALESCE(sn.status, '') NOT IN ('ANULADO', 'COTIZACION', 'PRE-RESERVA', 'RESERVA')
+      AND COALESCE(sn.stock_deducted, 0) = 0
+      AND COALESCE(sn.delivery_status, 'PENDIENTE') != 'ENTREGADO'
+      AND UPPER(TRIM(COALESCE(sni.warehouse_source, 'ALMACEN'))) NOT IN ('TIENDA', 'TIENDA CENTRAL', 'MOSTRADOR')
+      AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RÁPIDA EN TIENDA%'
+      AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%VENTA RAPIDA EN TIENDA%'
+      AND UPPER(COALESCE(sn.delivery_type, '')) NOT LIKE '%RETIRO EN TIENDA%'
+      AND UPPER(COALESCE(sn.delivery_destination, '')) NOT IN ('EN TIENDA', 'MOSTRADOR TIENDA')
+      ${excludeNoteId ? 'AND sn.id != ?' : ''}
+    GROUP BY sni.product_id
+  `;
+  const rows = excludeNoteId ? db.prepare(sql).all(Number(excludeNoteId)) : db.prepare(sql).all();
+  const map = new Map();
+  for (const r of rows) {
+    map.set(Number(r.product_id), Math.round(Number(r.committed_qty || 0) * 10000) / 10000);
+  }
+  return map;
+}
+
+function getDayNameFromIso(isoDate) {
+  const dayOfWeekIdx = new Date(isoDate + 'T12:00:00Z').getDay();
+  const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+  return dayNames[dayOfWeekIdx] || 'LUNES';
+}
+
 app.post('/api/sales-notes', (req, res) => {
   const {
     customer_id,
@@ -3184,6 +3267,7 @@ app.post('/api/sales-notes', (req, res) => {
     customer_phone,
     customer_address,
     date,
+    delivery_date,
     due_date,
     seller_name,
     delivery_type,
@@ -3217,14 +3301,18 @@ app.post('/api/sales-notes', (req, res) => {
       requestedByProduct.set(item.product_id, Math.round(((requestedByProduct.get(item.product_id) || 0) + qtyUnits) * 10000) / 10000);
     }
 
+    const committedMap = getCommittedDeliveryMap();
     const shortages = [];
     for (const [prodId, reqQty] of requestedByProduct.entries()) {
       const prod = db.prepare('SELECT sku, name, unit, current_stock FROM products WHERE id = ?').get(prodId);
       if (prod) {
-        const avail = Math.max(0, Number(prod.current_stock || 0));
+        const physical = Math.max(0, Number(prod.current_stock || 0));
+        const committed = committedMap.get(Number(prodId)) || 0;
+        const avail = Math.round(Math.max(0, physical - committed) * 10000) / 10000;
         const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
         if (reqQty > avail + 0.0001) {
-          shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} ${unitLabel}, disponible ${avail} ${unitLabel}`);
+          const committedNote = committed > 0 ? ` (${committed} ${unitLabel} ya apartados en pedidos pendientes)` : '';
+          shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} ${unitLabel}, disponible libre ${avail} ${unitLabel}${committedNote}`);
         }
       }
     }
@@ -3249,8 +3337,11 @@ app.post('/api/sales-notes', (req, res) => {
       if (match) finalCustId = match.id;
     }
 
-    const localTodayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const localTodayIso = getBoliviaNow().date;
     const resolvedNoteDate = date || localTodayIso;
+    const resolvedDeliveryDate = (isRestock || isStoreCounter)
+      ? resolvedNoteDate
+      : (delivery_date && String(delivery_date).trim() ? String(delivery_date).trim() : resolvedNoteDate);
 
     // Generar código de nota único: REP-001 (Reposición - SOLO 1 POR DÍA), COT-001 (Cotización) o IR42EG (Venta)
     let noteCode;
@@ -3340,10 +3431,10 @@ app.post('/api/sales-notes', (req, res) => {
     const insertNoteStmt = db.prepare(`
       INSERT INTO sales_notes (
         note_code, customer_id, customer_name, customer_phone, customer_address,
-        date, due_date, seller_name, delivery_type, delivery_destination, delivery_location_url, notes,
+        date, delivery_date, due_date, seller_name, delivery_type, delivery_destination, delivery_location_url, notes,
         total_boxes, total_units, total_amount, paid_amount, balance_amount, status,
         delivery_status, stock_deducted, delivered_at, note_type, pending_stock_arrival
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const noteResult = insertNoteStmt.run(
@@ -3353,7 +3444,8 @@ app.post('/api/sales-notes', (req, res) => {
       isRestock ? '' : (customer_phone || ''),
       isRestock ? 'TIENDA CENTRAL' : (customer_address || ''),
       resolvedNoteDate,
-      due_date || resolvedNoteDate,
+      resolvedDeliveryDate,
+      due_date || resolvedDeliveryDate,
       seller_name || req.user?.name || 'DANIEL',
       isRestock ? 'Reposición a Tienda' : (delivery_type || 'A su tienda'),
       isRestock ? (delivery_destination || 'TIENDA CENTRAL') : (delivery_destination || ''),
@@ -3476,17 +3568,15 @@ app.post('/api/sales-notes', (req, res) => {
       }
     }
 
-    // Auto-registrar en Orden del Día SOLO para Ventas y Reposiciones (las Cotizaciones quedan en su panel hasta confirmarse)
+    // Auto-registrar en Orden del Día SOLO en la fecha programada de entrega (delivery_date) — SIN duplicar en el día del pedido
     if (!isQuote) {
-      const noteDate = resolvedNoteDate;
-      const dayOfWeekIdx = new Date(noteDate + 'T12:00:00Z').getDay();
-      const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
-      const noteDayName = dayNames[dayOfWeekIdx] || 'LUNES';
+      const dispatchDate = resolvedDeliveryDate;
+      const dispatchDayName = getDayNameFromIso(dispatchDate);
 
       // La Reposición a Tienda siempre va primero (row_num = 0) en Orden del Día
       const assignedRowNum = isRestock
         ? 0
-        : ((db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(noteDate)?.max_rn || 0) + 1);
+        : ((db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(dispatchDate)?.max_rn || 0) + 1);
 
       db.prepare(`
         INSERT INTO daily_dispatch_orders (
@@ -3495,8 +3585,8 @@ app.post('/api/sales-notes', (req, res) => {
           status, observations, extra_observations, pending_tasks
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
-        noteDate,
-        noteDayName,
+        dispatchDate,
+        dispatchDayName,
         (seller_name || req.user?.name || 'ENCARGADO').toUpperCase(),
         assignedRowNum,
         effectiveCustomerName.trim().toUpperCase(),
@@ -3751,6 +3841,7 @@ app.put('/api/sales-notes/:id', (req, res) => {
     customer_phone,
     customer_address,
     date,
+    delivery_date,
     due_date,
     seller_name,
     delivery_type,
@@ -3804,14 +3895,18 @@ app.put('/api/sales-notes/:id', (req, res) => {
         const { qtyUnits: q } = resolveSalesItemQty(item);
         reqMap.set(item.product_id, Math.round(((reqMap.get(item.product_id) || 0) + q) * 10000) / 10000);
       }
+      const committedMap = getCommittedDeliveryMap(Number(noteId));
       const shortages = [];
       for (const [pid, reqQty] of reqMap.entries()) {
         const prod = db.prepare('SELECT sku, name, unit, current_stock FROM products WHERE id = ?').get(pid);
         if (prod) {
-          const avail = Math.max(0, Number(prod.current_stock || 0));
+          const physical = Math.max(0, Number(prod.current_stock || 0));
+          const committed = committedMap.get(Number(pid)) || 0;
+          const avail = Math.round(Math.max(0, physical - committed) * 10000) / 10000;
           const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
           if (reqQty > avail + 0.0001) {
-            shortages.push(`${prod.sku}: pides ${reqQty} ${unitLabel}, disponible ${avail} ${unitLabel}`);
+            const committedNote = committed > 0 ? ` (${committed} ${unitLabel} ya apartados en otros pedidos)` : '';
+            shortages.push(`${prod.sku}: pides ${reqQty} ${unitLabel}, disponible libre ${avail} ${unitLabel}${committedNote}`);
           }
         }
       }
@@ -3937,6 +4032,13 @@ app.put('/api/sales-notes/:id', (req, res) => {
         ? 'COTIZACION'
         : (balance <= 0 ? 'PAGADO' : 'PENDIENTE');
 
+    const resolvedEditDate = date || existingNote.date;
+    const resolvedEditDeliveryDate = (isRestock || isEditStoreCounter)
+      ? resolvedEditDate
+      : (delivery_date && String(delivery_date).trim()
+        ? String(delivery_date).trim()
+        : (existingNote.delivery_date || resolvedEditDate));
+
     db.prepare(`
       UPDATE sales_notes SET
         customer_id = ?,
@@ -3944,6 +4046,7 @@ app.put('/api/sales-notes/:id', (req, res) => {
         customer_phone = ?,
         customer_address = ?,
         date = ?,
+        delivery_date = ?,
         due_date = ?,
         seller_name = ?,
         delivery_type = ?,
@@ -3963,7 +4066,8 @@ app.put('/api/sales-notes/:id', (req, res) => {
       customer_name.trim().toUpperCase(),
       isRestock ? '' : (customer_phone || ''),
       isRestock ? 'TIENDA CENTRAL' : (customer_address || ''),
-      date || existingNote.date,
+      resolvedEditDate,
+      resolvedEditDeliveryDate,
       due_date || existingNote.due_date,
       seller_name || existingNote.seller_name,
       isRestock ? 'Reposición a Tienda' : (delivery_type || existingNote.delivery_type),
@@ -3979,16 +4083,49 @@ app.put('/api/sales-notes/:id', (req, res) => {
       noteId
     );
 
-    // 4. Actualizar nombre y observaciones en daily_dispatch_orders (siempre desde las Observaciones de la nota)
-    db.prepare(`
-      UPDATE daily_dispatch_orders 
-      SET activity_or_customer = ?, observations = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE sales_note_id = ?
-    `).run(
-      customer_name.trim().toUpperCase(),
-      (notes || '').trim(),
-      noteId
-    );
+    // 4. Actualizar nombre, observaciones y mover fecha en daily_dispatch_orders si cambió la fecha programada (sin duplicar)
+    const isAlreadyDelivered = existingNote.delivery_status === 'ENTREGADO' || existingNote.status === 'RECIBIDO';
+    if (!isQuote && !isAlreadyDelivered && resolvedEditDeliveryDate) {
+      const prevDispatchDate = existingNote.delivery_date || existingNote.date;
+      if (resolvedEditDeliveryDate !== prevDispatchDate) {
+        const newDayName = getDayNameFromIso(resolvedEditDeliveryDate);
+        const newRowNum = isRestock
+          ? 0
+          : ((db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(resolvedEditDeliveryDate)?.max_rn || 0) + 1);
+        db.prepare(`
+          UPDATE daily_dispatch_orders
+          SET date = ?, day_name = ?, row_num = ?, activity_or_customer = ?, observations = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE sales_note_id = ?
+        `).run(
+          resolvedEditDeliveryDate,
+          newDayName,
+          newRowNum,
+          customer_name.trim().toUpperCase(),
+          (notes || '').trim(),
+          noteId
+        );
+      } else {
+        db.prepare(`
+          UPDATE daily_dispatch_orders 
+          SET activity_or_customer = ?, observations = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE sales_note_id = ?
+        `).run(
+          customer_name.trim().toUpperCase(),
+          (notes || '').trim(),
+          noteId
+        );
+      }
+    } else {
+      db.prepare(`
+        UPDATE daily_dispatch_orders 
+        SET activity_or_customer = ?, observations = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE sales_note_id = ?
+      `).run(
+        customer_name.trim().toUpperCase(),
+        (notes || '').trim(),
+        noteId
+      );
+    }
 
     if (existingNote.delivery_status === 'ENTREGADO' || existingNote.status === 'RECIBIDO') {
       db.prepare("UPDATE daily_dispatch_orders SET status = 'ENTREGADO', updated_at = CURRENT_TIMESTAMP WHERE sales_note_id = ? AND status != 'ENTREGADO'").run(noteId);
@@ -4013,6 +4150,9 @@ app.put('/api/sales-notes/:id', (req, res) => {
     }
     if ((existingNote.delivery_destination || '') !== (delivery_destination || existingNote.delivery_destination || '')) {
       changes.push(`Destino: "${existingNote.delivery_destination || '-'}" → "${delivery_destination || '-'}"`);
+    }
+    if ((existingNote.delivery_date || existingNote.date || '') !== resolvedEditDeliveryDate) {
+      changes.push(`Fecha Entrega: "${existingNote.delivery_date || existingNote.date || '-'}" → "${resolvedEditDeliveryDate}"`);
     }
     if (changes.length === 0) {
       changes.push(`Actualización de productos/observaciones (${items.length} ítems)`);
@@ -4068,6 +4208,7 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
   const noteId = req.params.id;
   const {
     date,
+    delivery_date,
     due_date,
     shift,
     delivery_type,
@@ -4096,13 +4237,18 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
         if (String(it.warehouse_source || 'ALMACEN').toUpperCase() === 'TIENDA') continue;
         reqMap.set(it.product_id, (reqMap.get(it.product_id) || 0) + Number(it.quantity || 0));
       }
+      const committedMap = getCommittedDeliveryMap(Number(noteId));
       const shortages = [];
       for (const [prodId, reqQty] of reqMap.entries()) {
-        const prod = db.prepare('SELECT sku, name, current_stock FROM products WHERE id = ?').get(prodId);
+        const prod = db.prepare('SELECT sku, name, unit, current_stock FROM products WHERE id = ?').get(prodId);
         if (prod) {
-          const avail = Math.max(0, Number(prod.current_stock || 0));
-          if (reqQty > avail) {
-            shortages.push(`${prod.sku} (${prod.name}): pide ${reqQty} u., disponible ${avail} u.`);
+          const physical = Math.max(0, Number(prod.current_stock || 0));
+          const committed = committedMap.get(Number(prodId)) || 0;
+          const avail = Math.round(Math.max(0, physical - committed) * 10000) / 10000;
+          const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
+          if (reqQty > avail + 0.0001) {
+            const committedNote = committed > 0 ? ` (${committed} ${unitLabel} ya apartados)` : '';
+            shortages.push(`${prod.sku} (${prod.name}): pide ${reqQty} ${unitLabel}, disponible libre ${avail} ${unitLabel}${committedNote}`);
           }
         }
       }
@@ -4122,9 +4268,12 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
       newNoteCode = `IR${nextSeq}${clientInitials}`;
     }
 
-    const localToday = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+    const localToday = getBoliviaNow().date;
     const saleDate = date || localToday;
-    const saleDueDate = due_date || saleDate;
+    const saleDeliveryDate = (delivery_date && String(delivery_date).trim())
+      ? String(delivery_date).trim()
+      : ((note.delivery_date && String(note.delivery_date).trim() >= saleDate) ? String(note.delivery_date).trim() : saleDate);
+    const saleDueDate = due_date || saleDeliveryDate;
     const finalDeliveryType = delivery_type || note.delivery_type || 'A su tienda';
     const finalDestination = delivery_destination !== undefined ? delivery_destination : (note.delivery_destination || note.customer_address || '');
     const balanceAmt = Math.max(0, Number(note.total_amount || 0));
@@ -4138,6 +4287,7 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
         paid_amount = 0,
         balance_amount = ?,
         date = ?,
+        delivery_date = ?,
         due_date = ?,
         delivery_type = ?,
         delivery_destination = ?,
@@ -4149,6 +4299,7 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
       newNoteCode,
       balanceAmt,
       saleDate,
+      saleDeliveryDate,
       saleDueDate,
       finalDeliveryType,
       finalDestination,
@@ -4156,11 +4307,9 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
       noteId
     );
 
-    // Agregar recién ahora a Orden de Entregas Diario
-    const dayOfWeekIdx = new Date(saleDate + 'T12:00:00Z').getDay();
-    const dayNames = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
-    const noteDayName = dayNames[dayOfWeekIdx] || 'LUNES';
-    const maxRn = (db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(saleDate)?.max_rn || 0) + 1;
+    // Agregar recién ahora a Orden de Entregas Diario en la fecha programada de entrega
+    const noteDayName = getDayNameFromIso(saleDeliveryDate);
+    const maxRn = (db.prepare('SELECT COALESCE(MAX(row_num), 0) as max_rn FROM daily_dispatch_orders WHERE date = ?').get(saleDeliveryDate)?.max_rn || 0) + 1;
 
     db.prepare(`
       INSERT INTO daily_dispatch_orders (
@@ -4169,7 +4318,7 @@ app.post('/api/sales-notes/:id/convert-to-sale', (req, res) => {
         status, observations, extra_observations, pending_tasks
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EN PREPARACIÓN', ?, '', '')
     `).run(
-      saleDate,
+      saleDeliveryDate,
       noteDayName,
       (note.seller_name || req.user?.name || 'ENCARGADO').toUpperCase(),
       maxRn,
@@ -4750,6 +4899,7 @@ app.get('/api/daily-orders', (req, res) => {
         sn.balance_amount AS note_balance,
         sn.due_date AS note_due_date,
         sn.date AS note_date,
+        COALESCE(NULLIF(TRIM(sn.delivery_date), ''), sn.date) AS note_delivery_date,
         sn.customer_name AS note_customer_name,
         sn.seller_name AS note_seller_name
       FROM daily_dispatch_orders ddo
@@ -4769,11 +4919,11 @@ app.get('/api/daily-orders', (req, res) => {
       ORDER BY section ASC, row_num ASC, id ASC
     `).all(date);
 
-    // Also get sales notes created on this date (excluyendo Cotizaciones)
+    // Also get sales notes scheduled for this delivery date (excluyendo Cotizaciones)
     const dateSalesNotes = db.prepare(`
-      SELECT id, note_code, customer_name, seller_name, total_amount, paid_amount, balance_amount, status, delivery_destination
+      SELECT id, note_code, customer_name, seller_name, total_amount, paid_amount, balance_amount, status, delivery_destination, date, delivery_date
       FROM sales_notes
-      WHERE date = ? AND status != 'ANULADO' AND COALESCE(note_type, 'VENTA') != 'COTIZACION'
+      WHERE COALESCE(NULLIF(TRIM(delivery_date), ''), date) = ? AND status != 'ANULADO' AND COALESCE(note_type, 'VENTA') != 'COTIZACION'
       ORDER BY id ASC
     `).all(date);
 
@@ -5138,16 +5288,16 @@ app.post('/api/daily-orders/sync-notes', (req, res) => {
 
     const notes = db.prepare(`
       SELECT * FROM sales_notes 
-      WHERE date = ? AND status != 'ANULADO' AND COALESCE(note_type, 'VENTA') != 'COTIZACION'
+      WHERE COALESCE(NULLIF(TRIM(delivery_date), ''), date) = ? AND status != 'ANULADO' AND COALESCE(note_type, 'VENTA') != 'COTIZACION'
       ORDER BY id ASC
     `).all(date);
 
     if (notes.length === 0) {
-      return res.json({ success: true, message: 'No hay notas de venta registradas para esta fecha.', added: 0 });
+      return res.json({ success: true, message: 'No hay notas de venta programadas para esta fecha.', added: 0 });
     }
 
-    const currentRows = db.prepare('SELECT sales_note_id, activity_or_customer FROM daily_dispatch_orders WHERE date = ?').all(date);
-    const existingNoteIds = new Set(currentRows.map(r => r.sales_note_id).filter(Boolean));
+    const existingRowsAll = db.prepare("SELECT sales_note_id FROM daily_dispatch_orders WHERE sales_note_id IS NOT NULL AND COALESCE(status, '') != 'CANCELADO'").all();
+    const existingNoteIds = new Set(existingRowsAll.map(r => r.sales_note_id).filter(Boolean));
 
     const insertOrder = db.prepare(`
       INSERT INTO daily_dispatch_orders (

@@ -255,8 +255,9 @@ export async function renderNoteToCanvas(note) {
     return { it, lines, rowH };
   });
 
+  const hasCustomDeliveryDate = !isRestock && Boolean(note?.delivery_date && note?.date && note.delivery_date !== note.date);
   const headerH = 82;
-  const metaH = isRestock ? 74 : 102;
+  const metaH = isRestock ? 74 : (hasCustomDeliveryDate ? 124 : 102);
   const tableHeaderH = 40;
   const tableRowsH = itemMetrics.reduce((sum, r) => sum + r.rowH, 0) || 42;
   const tableFooterH = 44;
@@ -400,14 +401,18 @@ export async function renderNoteToCanvas(note) {
         { icon: 'check', label: 'OPERACIÓN:', value: 'Almacén → Tienda', color: '#1E40AF' }
       ]
     : [
-        { icon: 'calendar', label: 'FECHA:', value: note?.date || '-', mono: true },
+        { icon: 'calendar', label: hasCustomDeliveryDate ? 'F. PEDIDO:' : 'FECHA:', value: note?.date || '-', mono: true },
+        ...(hasCustomDeliveryDate
+          ? [{ icon: 'calendar', label: 'F. ENTREGA:', value: note.delivery_date, mono: true, color: '#0369A1', highlightDelivery: true }]
+          : []),
         { icon: 'check', label: isQuote ? 'VÁLIDA HASTA:' : 'F. LÍMITE PAGO:', value: note?.due_date || note?.date || '-', mono: true },
         { icon: 'phone', label: 'TELÉFONO:', value: note?.customer_phone || '-', mono: true }
       ];
 
-  const metaStep = metaH / leftItems.length;
+  const leftStep = metaH / leftItems.length;
+  const rightStep = metaH / rightItems.length;
   leftItems.forEach((it, idx) => {
-    const cy = y + metaStep * idx + metaStep / 2;
+    const cy = y + leftStep * idx + leftStep / 2;
     drawMiniIcon(ctx, it.icon, PAD + 22, cy - 1, NAVY);
     ctx.fillStyle = '#475569';
     ctx.font = '700 11.5px Inter, Segoe UI, Arial, sans-serif';
@@ -420,11 +425,20 @@ export async function renderNoteToCanvas(note) {
   });
 
   rightItems.forEach((it, idx) => {
-    const cy = y + metaStep * idx + metaStep / 2;
-    drawMiniIcon(ctx, it.icon, splitX + 22, cy - 1, NAVY);
-    ctx.fillStyle = '#475569';
-    ctx.font = '700 11.5px Inter, Segoe UI, Arial, sans-serif';
+    const cy = y + rightStep * idx + rightStep / 2;
+    drawMiniIcon(ctx, it.icon, splitX + 22, cy - 1, it.highlightDelivery ? '#0369A1' : NAVY);
+    ctx.fillStyle = it.highlightDelivery ? '#0369A1' : '#475569';
+    ctx.font = it.highlightDelivery ? '800 11.5px Inter, Segoe UI, Arial, sans-serif' : '700 11.5px Inter, Segoe UI, Arial, sans-serif';
     ctx.fillText(it.label, splitX + 38, cy + 4);
+
+    if (it.highlightDelivery) {
+      drawRoundedRect(ctx, splitX + 146, cy - 10, 108, 20, 5);
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fill();
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
 
     ctx.fillStyle = it.color || NAVY;
     ctx.font = it.mono ? '900 13px Consolas, Monaco, monospace' : '800 13px Inter, Segoe UI, Arial, sans-serif';

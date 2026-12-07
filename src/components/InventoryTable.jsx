@@ -720,10 +720,11 @@ export default function InventoryTable({
               paginatedProducts.map((p) => {
                 const reservedUnits = Number(p.total_reserved_units) || 0;
                 const reservedBoxes = Number(p.total_reserved_boxes) || 0;
+                const committedUnits = Number(p.committed_delivery_units) || 0;
                 const rawStock = Math.max(0, Number(p.current_stock) || 0);
                 const upb = Math.max(1, Number(p.units_per_box) || 1);
                 const physicalBoxes = Math.floor(rawStock / upb);
-                const availUnits = Math.max(0, rawStock - reservedUnits);
+                const availUnits = Math.round(Math.max(0, rawStock - reservedUnits - committedUnits) * 10000) / 10000;
                 const availBoxes = Math.floor(availUnits / upb);
 
                 const isCritical = availUnits <= (p.min_stock || 0);
@@ -954,9 +955,21 @@ export default function InventoryTable({
                           {formatNumber(rawStock)} {unitTag} {physicalBoxes > 0 && <span style={{ color: '#94a3b8' }}>({physicalBoxes} cj)</span>}
                         </span>
                       </div>
+
+                      {committedUnits > 0 && (
+                        <div
+                          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.73rem', marginBottom: '2px' }}
+                          title={p.committed_delivery_summary ? `Apartado en pedidos pendientes: ${p.committed_delivery_summary}` : 'Apartado en pedidos pendientes de entrega'}
+                        >
+                          <span style={{ color: '#38bdf8', fontWeight: 700 }}>Apartado:</span>
+                          <span style={{ fontWeight: 800, color: '#38bdf8', fontFamily: 'var(--font-mono)' }}>
+                            -{formatNumber(committedUnits)} {unitTag}
+                          </span>
+                        </div>
+                      )}
                       
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', marginBottom: '4px' }}>
-                        <span style={{ color: reservedBoxes > 0 ? '#fbbf24' : '#34d399', fontWeight: 600 }}>Disponible:</span>
+                        <span style={{ color: (reservedBoxes > 0 || committedUnits > 0) ? '#fbbf24' : '#34d399', fontWeight: 600 }}>Disponible:</span>
                         <span style={{ 
                           fontWeight: 800, 
                           color: isOutOfStock ? '#f43f5e' : isCritical ? '#fbbf24' : '#34d399', 
@@ -976,36 +989,78 @@ export default function InventoryTable({
                       </div>
                     </td>
 
-                    {/* Reservas — oculto para ALMACEN */}
+                    {/* Reservas & Apartados — oculto para ALMACEN */}
                     {!isAlmacen && (
                       <td>
-                        {reservedBoxes > 0 || reservedUnits > 0 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <div>
-                              <span className="badge badge-amber" style={{ fontSize: '0.72rem', padding: '2px 8px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                <Pin size={10} />
-                                <span>{reservedBoxes} cjs ({formatNumber(reservedUnits)} u)</span>
-                              </span>
-                            </div>
-                            {p.reserved_clients_summary && (
-                              <div 
-                                style={{ 
-                                  fontSize: '0.72rem', 
-                                  color: '#fbbf24', 
-                                  lineHeight: '1.25',
-                                  maxWidth: '210px',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '3px'
-                                }} 
-                                title={`Clientes con reserva: ${p.reserved_clients_summary}`}
-                              >
-                                <User size={10} style={{ flexShrink: 0 }} />
-                                <span>{p.reserved_clients_summary}</span>
-                              </div>
+                        {reservedBoxes > 0 || reservedUnits > 0 || committedUnits > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {(reservedBoxes > 0 || reservedUnits > 0) && (
+                              <>
+                                <div>
+                                  <span className="badge badge-amber" style={{ fontSize: '0.72rem', padding: '2px 8px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <Pin size={10} />
+                                    <span>{reservedBoxes} cjs ({formatNumber(reservedUnits)} {unitTag})</span>
+                                  </span>
+                                </div>
+                                {p.reserved_clients_summary && (
+                                  <div 
+                                    style={{ 
+                                      fontSize: '0.72rem', 
+                                      color: '#fbbf24', 
+                                      lineHeight: '1.25',
+                                      maxWidth: '210px',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '3px'
+                                    }} 
+                                    title={`Clientes con reserva: ${p.reserved_clients_summary}`}
+                                  >
+                                    <User size={10} style={{ flexShrink: 0 }} />
+                                    <span>{p.reserved_clients_summary}</span>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            {committedUnits > 0 && (
+                              <>
+                                <div>
+                                  <span
+                                    style={{
+                                      fontSize: '0.7rem',
+                                      padding: '2px 7px',
+                                      borderRadius: '999px',
+                                      fontWeight: 800,
+                                      background: 'rgba(56, 189, 248, 0.14)',
+                                      color: '#38bdf8',
+                                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px'
+                                    }}
+                                  >
+                                    <span>Apartado entrega: {formatNumber(committedUnits)} {unitTag}</span>
+                                  </span>
+                                </div>
+                                {p.committed_delivery_summary && (
+                                  <div
+                                    style={{
+                                      fontSize: '0.7rem',
+                                      color: '#7dd3fc',
+                                      lineHeight: '1.25',
+                                      maxWidth: '210px',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                    title={`Pedidos pendientes de entrega: ${p.committed_delivery_summary}`}
+                                  >
+                                    {p.committed_delivery_summary}
+                                  </div>
+                                )}
+                              </>
                             )}
                           </div>
                         ) : (

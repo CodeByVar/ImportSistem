@@ -23,8 +23,8 @@ import {
   FileText
 } from 'lucide-react';
 
-// Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
-function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
+// Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock libre > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
+function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, ownCommittedMap = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(!isStoreOrigin);
@@ -62,11 +62,19 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const getLiveStock = (p) => {
-    if (!p) return 0;
-    if (liveStockOverrides[p.id] !== undefined) return Number(liveStockOverrides[p.id]);
-    return Number(p.current_stock || 0);
+  const getProductStockInfo = (p) => {
+    if (!p) return { physical: 0, committed: 0, available: 0 };
+    const physical = liveStockOverrides[p.id] !== undefined
+      ? Number(liveStockOverrides[p.id])
+      : Number(p.current_stock || 0);
+    const rawCommitted = Number(p.committed_delivery_units || 0);
+    const ownCommitted = Number(ownCommittedMap[p.id] || 0);
+    const committed = Math.round(Math.max(0, rawCommitted - ownCommitted) * 10000) / 10000;
+    const available = Math.round(Math.max(0, physical - committed) * 10000) / 10000;
+    return { physical, committed, available };
   };
+
+  const getLiveStock = (p) => getProductStockInfo(p).available;
 
   const { filteredProducts, hiddenOutOfStockCount } = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -89,12 +97,19 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
       filteredProducts: list.slice(0, term ? 50 : 30),
       hiddenOutOfStockCount: outCount
     };
-  }, [products, searchTerm, onlyInStock, isStoreOrigin, liveStockOverrides]);
+  }, [products, searchTerm, onlyInStock, isStoreOrigin, liveStockOverrides, ownCommittedMap]);
 
   if (item.product_id) {
-    const displayStock = liveStockOverrides[item.product_id] !== undefined
-      ? Number(liveStockOverrides[item.product_id])
-      : Number(item.stock_now || 0);
+    const matchedProd = products.find(p => p.id === item.product_id);
+    const stInfo = matchedProd
+      ? getProductStockInfo(matchedProd)
+      : {
+          physical: liveStockOverrides[item.product_id] !== undefined ? Number(liveStockOverrides[item.product_id]) : Number(item.stock_now || 0),
+          committed: 0,
+          available: liveStockOverrides[item.product_id] !== undefined ? Number(liveStockOverrides[item.product_id]) : Number(item.stock_now || 0)
+        };
+    const displayStock = stInfo.available;
+    const uTag = /^DOC/i.test(String(item.unit_med || matchedProd?.unit || '').trim()) ? 'DOC' : 'u.';
 
     return (
       <div className="bg-cyan-50/80 dark:bg-cyan-950/35 border border-cyan-200 dark:border-cyan-500/40 rounded-xl px-3 py-2.5 flex flex-col gap-1.5 w-full shadow-2xs">
@@ -109,12 +124,19 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                 Stock Tienda
               </span>
             ) : (
-              <span className={`text-[11px] font-extrabold whitespace-nowrap ${displayStock > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
-                Stock: {Math.max(0, displayStock)} u.
-              </span>
+              <>
+                <span className={`text-[11px] font-extrabold whitespace-nowrap ${displayStock > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
+                  Disp: {Math.max(0, displayStock)} {uTag}
+                </span>
+                {stInfo.committed > 0 && (
+                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/40 whitespace-nowrap" title={`Stock físico: ${stInfo.physical} ${uTag} | Apartado en pedidos pendientes: ${stInfo.committed} ${uTag}`}>
+                    Apartado: {stInfo.committed} {uTag}
+                  </span>
+                )}
+              </>
             )}
             <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
-              • {item.units_per_box || 1} u/cj
+              • {item.units_per_box || 1} {uTag === 'DOC' ? 'DOC/cj' : 'u/cj'}
             </span>
           </div>
 
@@ -236,13 +258,15 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
               </div>
             ) : (
               filteredProducts.map(p => {
-                const liveSt = getLiveStock(p);
+                const stInfo = getProductStockInfo(p);
+                const liveSt = stInfo.available;
                 const hasStock = liveSt > 0;
+                const pUnitTag = /^DOC/i.test(String(p.unit || '').trim()) ? 'DOC' : 'u.';
                 return (
                   <div
                     key={p.id}
                     onClick={() => {
-                      onSelectProduct({ ...p, current_stock: liveSt });
+                      onSelectProduct({ ...p, current_stock: stInfo.physical });
                       setIsOpen(false);
                       setSearchTerm('');
                     }}
@@ -252,7 +276,7 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                         : 'bg-rose-50/40 dark:bg-rose-950/20 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                     }`}
                   >
-                    {/* Línea 1: Código SKU + Marca + Stock */}
+                    {/* Línea 1: Código SKU + Marca + Stock Libre + Apartado */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-mono font-black text-cyan-800 dark:text-cyan-300 text-[11px] bg-cyan-50 dark:bg-cyan-500/20 px-1.5 py-0.5 rounded border border-cyan-200 dark:border-cyan-500/30 shrink-0">
@@ -264,13 +288,20 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                           </span>
                         )}
                       </div>
-                      <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
-                        hasStock 
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' 
-                          : 'bg-rose-100 text-rose-700 dark:bg-rose-500/25 dark:text-rose-300 border-rose-300 dark:border-rose-500/40'
-                      }`}>
-                        {hasStock ? `Stock: ${liveSt}` : 'SIN STOCK (0)'}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {stInfo.committed > 0 && (
+                          <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded border bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border-amber-300 dark:border-amber-500/40">
+                            Apart: {stInfo.committed}
+                          </span>
+                        )}
+                        <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${
+                          hasStock 
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' 
+                            : 'bg-rose-100 text-rose-700 dark:bg-rose-500/25 dark:text-rose-300 border-rose-300 dark:border-rose-500/40'
+                        }`}>
+                          {hasStock ? `Disp: ${liveSt} ${pUnitTag}` : (stInfo.committed > 0 ? `APARTADO TOTAL (0 libre)` : 'SIN STOCK (0)')}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Línea 2: Nombre COMPLETO de la herramienta sin recortes */}
@@ -332,6 +363,22 @@ function getLocalDateIso() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+function addDaysToIso(isoDate, days) {
+  const base = isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)
+    ? new Date(`${isoDate}T12:00:00`)
+    : new Date();
+  base.setDate(base.getDate() + days);
+  return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
+}
+
+function formatDeliveryDayLabel(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+  const d = new Date(`${isoDate}T12:00:00`);
+  const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const parts = isoDate.split('-');
+  return `${dayNames[d.getDay()] || ''} ${parts[2]}/${parts[1]}`;
+}
+
 function getLocalTimeHm() {
   const now = new Date();
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -389,7 +436,9 @@ export default function NewSalesNoteModal({
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
 
   const [date, setDate] = useState(() => getLocalDateIso());
+  const [deliveryDate, setDeliveryDate] = useState(() => getLocalDateIso());
   const [dueDate, setDueDate] = useState(() => getLocalDateIso());
+  const [originalEditItems, setOriginalEditItems] = useState([]);
   const [sellerName, setSellerName] = useState(() => getActiveSessionUserName());
   const [deliveryType, setDeliveryType] = useState('A su tienda');
   const [destination, setDestination] = useState('');
@@ -451,7 +500,9 @@ export default function NewSalesNoteModal({
           store_location_url: noteToEdit.delivery_location_url
         });
         setDate(noteToEdit.date || getLocalDateIso());
-        setDueDate(noteToEdit.due_date || noteToEdit.date || getLocalDateIso());
+        setDeliveryDate(noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
+        setDueDate(noteToEdit.due_date || noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
+        setOriginalEditItems(Array.isArray(noteToEdit.items) ? noteToEdit.items : []);
         setSellerName(noteToEdit.seller_name || 'DANIEL');
         setDeliveryType(noteToEdit.delivery_type || 'A su tienda');
         setDestination(noteToEdit.delivery_destination || noteToEdit.customer_address || '');
@@ -521,7 +572,11 @@ export default function NewSalesNoteModal({
                 if (res.data.payments && Array.isArray(res.data.payments)) {
                   setExistingPayments(res.data.payments);
                 }
+                if (res.data.delivery_date) {
+                  setDeliveryDate(res.data.delivery_date);
+                }
                 if (res.data.items && res.data.items.length > 0) {
+                  setOriginalEditItems(res.data.items);
                   setItems(res.data.items.map((it, idx) => ({
                     id: it.id || Date.now() + idx,
                     product_id: it.product_id,
@@ -568,7 +623,9 @@ export default function NewSalesNoteModal({
         setNewCustomerLocationUrl('');
         const initialIso = defaultDate || getLocalDateIso();
         setDate(initialIso);
+        setDeliveryDate(initialIso);
         setDueDate(initialIso);
+        setOriginalEditItems([]);
         const activeCreator = getActiveSessionUserName();
         setSellerName(activeCreator);
         setDeliveryType(startAsRestock ? 'Reposición a Tienda' : 'A su tienda');
@@ -941,7 +998,31 @@ export default function NewSalesNoteModal({
     totalAmount = Math.round((totalAmount + effQty * price) * 100) / 100;
   });
 
-  // Smart Stock Validation: Solo valida stock de Almacén para ítems que salen de ALMACÉN (NO para Venta Rápida en Tienda ni ítems con origen TIENDA)
+  // Al editar una nota de venta pendiente de entrega, descontamos su propio apartado previo para no bloquearse a sí misma
+  const ownCommittedMap = useMemo(() => {
+    const map = {};
+    if (
+      !noteToEdit ||
+      isRestockMode ||
+      isQuoteMode ||
+      noteToEdit.stock_deducted === 1 ||
+      noteToEdit.delivery_status === 'ENTREGADO' ||
+      noteToEdit.status === 'ANULADO'
+    ) {
+      return map;
+    }
+    for (const oi of originalEditItems) {
+      if (!oi.product_id) continue;
+      if (String(oi.warehouse_source || 'ALMACEN').toUpperCase() === 'TIENDA') continue;
+      const q = Number(oi.quantity || 0);
+      if (q > 0) {
+        map[oi.product_id] = Math.round(((map[oi.product_id] || 0) + q) * 10000) / 10000;
+      }
+    }
+    return map;
+  }, [noteToEdit, isRestockMode, isQuoteMode, originalEditItems]);
+
+  // Smart Stock Validation: Valida contra Stock LIBRE de Almacén (Físico - Apartado en entregas pendientes)
   const { stockShortages, shortageByProductId } = useMemo(() => {
     if (isRestockMode || dispatchChannel === 'VENTA_RAPIDA_TIENDA') {
       return { stockShortages: [], shortageByProductId: {} };
@@ -960,12 +1041,18 @@ export default function NewSalesNoteModal({
         const rawStock = liveStockOverrides[it.product_id] !== undefined
           ? Number(liveStockOverrides[it.product_id])
           : (prodFromCatalog ? Number(prodFromCatalog.current_stock || 0) : Number(it.stock_now || 0));
+        const rawCommitted = Number(prodFromCatalog?.committed_delivery_units || 0);
+        const ownCommitted = Number(ownCommittedMap[it.product_id] || 0);
+        const otherCommitted = Math.round(Math.max(0, rawCommitted - ownCommitted) * 10000) / 10000;
+        const availFree = Math.round(Math.max(0, rawStock - otherCommitted) * 10000) / 10000;
         metaMap.set(it.product_id, {
           product_id: it.product_id,
           sku: it.sku,
           description: it.description,
           unit_med: it.unit_med || prodFromCatalog?.unit || 'UNI',
-          available: Math.max(0, rawStock),
+          physical: Math.max(0, rawStock),
+          committed: otherCommitted,
+          available: availFree,
           units_per_box: parseInt(it.units_per_box || prodFromCatalog?.units_per_box || 1, 10)
         });
       }
@@ -982,7 +1069,7 @@ export default function NewSalesNoteModal({
       }
     }
     return { stockShortages: list, shortageByProductId: byId };
-  }, [items, products, liveStockOverrides, isRestockMode, dispatchChannel]);
+  }, [items, products, liveStockOverrides, ownCommittedMap, isRestockMode, dispatchChannel]);
 
   const handleQuickStockIn = async (item) => {
     if (!item?.product_id) return;
@@ -1119,6 +1206,7 @@ export default function NewSalesNoteModal({
         customer_phone: isRestockMode ? '' : custPhone,
         customer_address: isRestockMode ? 'TIENDA CENTRAL' : custAddress,
         date,
+        delivery_date: (isRestockMode || isQuickStoreSale) ? date : (deliveryDate || date),
         due_date: dueDate,
         seller_name: getActiveSessionUserName() || sellerName,
         delivery_type: resolvedDeliveryType,
@@ -1997,12 +2085,12 @@ export default function NewSalesNoteModal({
               )}
 
               {/* General Note Logistics & Dates Bar */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3 sm:p-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+              <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3 sm:p-4 space-y-2.5">
+                <div className={`grid gap-2.5 sm:gap-3.5 ${!isRestockMode && dispatchChannel !== 'VENTA_RAPIDA_TIENDA' ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'}`}>
                   {/* Encargado / Vendedor (Fijado automáticamente al usuario de la sesión activa) */}
-                  <div className="col-span-2 sm:col-span-1">
+                  <div className={!isRestockMode && dispatchChannel !== 'VENTA_RAPIDA_TIENDA' ? 'col-span-2 lg:col-span-1' : 'col-span-2 sm:col-span-1'}>
                     <label className="form-label text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      {isRestockMode ? 'Solicitado por (Usuario Activo)' : 'Vendedor / Encargado (Sesión Activa)'}
+                      {isRestockMode ? 'Solicitado por (Usuario Activo)' : 'Vendedor / Encargado'}
                     </label>
                     <input
                       type="text"
@@ -2013,20 +2101,73 @@ export default function NewSalesNoteModal({
                     />
                   </div>
 
-                  {/* Fecha Emisión */}
+                  {/* Fecha Emisión / Pedido */}
                   <div>
                     <label className="form-label text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      {isRestockMode ? 'Fecha del Pedido' : 'Fecha de Venta'}
+                      {isRestockMode ? 'Fecha del Pedido' : 'Fecha de Pedido'}
                     </label>
                     <input 
                       type="date" 
                       className="form-input text-xs font-bold h-10 w-full" 
                       style={{ padding: '6px 10px', lineHeight: '1.3' }}
                       value={date} 
-                      onChange={e => setDate(e.target.value)}
+                      onChange={e => {
+                        const nextDate = e.target.value;
+                        if (deliveryDate === date) {
+                          setDeliveryDate(nextDate);
+                        }
+                        if (dueDate === date) {
+                          setDueDate(nextDate);
+                        }
+                        setDate(nextDate);
+                      }}
                       required 
                     />
                   </div>
+
+                  {/* Fecha Programada de Entrega (Solo en Notas de Venta / Cotizaciones con Almacén) */}
+                  {!isRestockMode && dispatchChannel !== 'VENTA_RAPIDA_TIENDA' && (
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="text-[11px] font-extrabold text-sky-700 dark:text-sky-300 flex items-center gap-1">
+                          <Calendar size={12} className="shrink-0" />
+                          <span>Fecha de Entrega</span>
+                        </label>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDeliveryDate(date || getLocalDateIso())}
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black cursor-pointer transition-colors ${
+                              deliveryDate === (date || getLocalDateIso())
+                                ? 'bg-sky-600 text-white'
+                                : 'bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 hover:bg-sky-200'
+                            }`}
+                          >
+                            Hoy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeliveryDate(addDaysToIso(date || getLocalDateIso(), 1))}
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black cursor-pointer transition-colors ${
+                              deliveryDate === addDaysToIso(date || getLocalDateIso(), 1)
+                                ? 'bg-sky-600 text-white'
+                                : 'bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 hover:bg-sky-200'
+                            }`}
+                          >
+                            Mañana
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="date"
+                        className="form-input text-xs font-extrabold h-10 w-full border-sky-300 dark:border-sky-500/50 bg-sky-50/50 dark:bg-sky-950/30 text-sky-950 dark:text-sky-100 focus:border-sky-500"
+                        style={{ padding: '6px 10px', lineHeight: '1.3' }}
+                        value={deliveryDate}
+                        min={date || undefined}
+                        onChange={e => setDeliveryDate(e.target.value)}
+                      />
+                    </div>
+                  )}
 
                   {/* Fecha Límite de Pago o Turno de Reposición */}
                   <div>
@@ -2057,6 +2198,16 @@ export default function NewSalesNoteModal({
                     )}
                   </div>
                 </div>
+
+                {/* Aviso visual inteligente cuando la entrega es para otro día */}
+                {!isRestockMode && dispatchChannel !== 'VENTA_RAPIDA_TIENDA' && deliveryDate && date && deliveryDate !== date && (
+                  <div className="p-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-500/45 flex items-center gap-2 text-[11px] sm:text-xs text-sky-950 dark:text-sky-200 font-bold">
+                    <Calendar size={15} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>
+                      Entrega programada para el <strong className="font-black underline">{formatDeliveryDayLabel(deliveryDate)}</strong>: aparecerá únicamente en la Orden del Día de esa fecha (sin repetirse hoy){isQuoteMode ? '.' : ' y el stock de Almacén quedará apartado automáticamente hasta su entrega.'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Section 2: Items Table (Mixed Box / Unit) - 100% RESPONSIVE FOR MOBILE & DESKTOP */}
@@ -2100,9 +2251,14 @@ export default function NewSalesNoteModal({
                 const effQty = getRowEffectiveQty(it);
                 const rowSubtotal = Math.round(effQty * (parseFloat(it.unit_price) || 0) * 100) / 100;
                 const rowShortage = (!isRestockMode && !isRowFromStore && it.product_id) ? shortageByProductId[it.product_id] : null;
-                const displayStock = it.product_id && liveStockOverrides[it.product_id] !== undefined
+                const matchedProdRow = it.product_id ? products.find(p => p.id === it.product_id) : null;
+                const physicalRowStock = it.product_id && liveStockOverrides[it.product_id] !== undefined
                   ? Number(liveStockOverrides[it.product_id])
-                  : Number(it.stock_now || 0);
+                  : (matchedProdRow ? Number(matchedProdRow.current_stock || 0) : Number(it.stock_now || 0));
+                const rowOtherCommitted = it.product_id
+                  ? Math.round(Math.max(0, Number(matchedProdRow?.committed_delivery_units || 0) - Number(ownCommittedMap[it.product_id] || 0)) * 10000) / 10000
+                  : 0;
+                const displayStock = Math.round(Math.max(0, physicalRowStock - rowOtherCommitted) * 10000) / 10000;
                 const unitShortLabel = isDozen ? 'DOC' : 'u.';
 
                 return (
@@ -2118,7 +2274,13 @@ export default function NewSalesNoteModal({
                     <div className="flex-1 min-w-0 w-full">
                       <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                         <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5 flex-wrap">
-                          <span>#{idx + 1} Producto ({it.product_id ? (isRowFromStore ? 'Salida de Tienda' : `Stock Almacén: ${Math.max(0, displayStock)} ${unitShortLabel}`) : 'Código y Nombre'}) *</span>
+                          <span>
+                            #{idx + 1} Producto ({it.product_id
+                              ? (isRowFromStore
+                                ? 'Salida de Tienda'
+                                : `Disp. libre: ${Math.max(0, displayStock)} ${unitShortLabel}${rowOtherCommitted > 0 ? ` • Apartado: ${rowOtherCommitted} ${unitShortLabel}` : ''}`)
+                              : 'Código y Nombre'}) *
+                          </span>
                           {isDozen && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-300 text-[10px] font-black">
                               DOCENA (1 DOC = 12 u. • {it.units_per_box || 1} DOC/cj)
@@ -2141,6 +2303,7 @@ export default function NewSalesNoteModal({
                         item={it}
                         isStoreOrigin={isRowFromStore}
                         liveStockOverrides={liveStockOverrides}
+                        ownCommittedMap={ownCommittedMap}
                         shouldAutoFocus={focusRowId === it.id}
                         onAutoFocusDone={() => setFocusRowId(prev => (prev === it.id ? null : prev))}
                         onSelectProduct={(p) => handleSelectProduct(it.id, p)}
@@ -2153,7 +2316,10 @@ export default function NewSalesNoteModal({
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-[11px] font-extrabold text-rose-700 dark:text-rose-300 flex items-center gap-1">
                               <AlertCircle size={12} className="shrink-0" />
-                              <span>Stock insuficiente: pides {rowShortage.requested} u., disp. {rowShortage.available} u.</span>
+                              <span>
+                                Stock libre insuficiente: pides {rowShortage.requested} {unitShortLabel}, disp. libre {rowShortage.available} {unitShortLabel}
+                                {rowShortage.committed > 0 ? ` (${rowShortage.committed} ${unitShortLabel} apartados en otros pedidos)` : ''}
+                              </span>
                             </span>
                             {canQuickStockIn && (
                               <button
@@ -3146,11 +3312,15 @@ export default function NewSalesNoteModal({
                     Control de Stock: {stockShortages.length} producto(s) superan el inventario disponible
                   </div>
                   <ul className="text-[11px] text-amber-800 dark:text-amber-300 mt-1 space-y-0.5 list-disc pl-4">
-                    {stockShortages.map(s => (
-                      <li key={s.product_id}>
-                        <strong>{s.sku}</strong> — Pides <strong>{s.requested} u.</strong>, disponible <strong>{s.available} u.</strong>
-                      </li>
-                    ))}
+                    {stockShortages.map(s => {
+                      const sUnit = isDozenUnit(s.unit_med) ? 'DOC' : 'u.';
+                      return (
+                        <li key={s.product_id}>
+                          <strong>{s.sku}</strong> — Pides <strong>{s.requested} {sUnit}</strong>, disponible libre <strong>{s.available} {sUnit}</strong>
+                          {s.committed > 0 ? ` (${s.committed} ${sUnit} ya apartados en entregas pendientes)` : ''}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               </div>
