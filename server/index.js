@@ -3849,7 +3849,9 @@ app.put('/api/sales-notes/:id', (req, res) => {
     delivery_location_url,
     notes,
     items = [],
-    payments = []
+    payments = [],
+    expected_updated_at,
+    force_overwrite
   } = req.body;
 
   const noteId = req.params.id;
@@ -3865,6 +3867,34 @@ app.put('/api/sales-notes/:id', (req, res) => {
     }
     if (existingNote.status === 'ANULADO') {
       throw new Error('No se puede editar una nota anulada.');
+    }
+
+    // Protección contra edición simultánea (Optimistic Locking): evita que 2 personas sobrescriban sus cambios
+    if (
+      expected_updated_at &&
+      !force_overwrite &&
+      existingNote.updated_at &&
+      String(existingNote.updated_at) !== String(expected_updated_at)
+    ) {
+      const latestItems = db.prepare(`
+        SELECT sni.*, p.current_stock AS current_stock_now
+        FROM sales_note_items sni
+        LEFT JOIN products p ON sni.product_id = p.id
+        WHERE sni.note_id = ?
+        ORDER BY sni.id ASC
+      `).all(noteId);
+      const latestPayments = db.prepare('SELECT * FROM sales_note_payments WHERE note_id = ? ORDER BY id ASC').all(noteId);
+      const conflictErr = new Error(
+        `Otra persona actualizó ${existingNote.note_code} mientras la estabas editando (${latestItems.length} productos guardados). Puedes combinar ambas listas para no perder ningún producto.`
+      );
+      conflictErr.code = 'CONCURRENT_EDIT';
+      conflictErr.statusCode = 409;
+      conflictErr.latestNote = {
+        ...existingNote,
+        items: latestItems,
+        payments: latestPayments
+      };
+      throw conflictErr;
     }
 
     const isRestock = existingNote.note_type === 'REPOSICION_TIENDA' || req.body.note_type === 'REPOSICION_TIENDA';
@@ -4059,7 +4089,7 @@ app.put('/api/sales-notes/:id', (req, res) => {
         paid_amount = ?,
         balance_amount = ?,
         status = ?,
-        updated_at = CURRENT_TIMESTAMP
+        updated_at = ?
       WHERE id = ?
     `).run(
       isRestock ? null : (customer_id || existingNote.customer_id),
@@ -4080,6 +4110,7 @@ app.put('/api/sales-notes/:id', (req, res) => {
       paymentsTotal,
       balance,
       status,
+      new Date().toISOString(),
       noteId
     );
 
@@ -4199,7 +4230,12 @@ app.put('/api/sales-notes/:id', (req, res) => {
     });
   } catch (err) {
     console.error('Error updating sales note:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(err.statusCode || 500).json({
+      success: false,
+      code: err.code || undefined,
+      latestNote: err.latestNote || undefined,
+      error: err.message
+    });
   }
 });
 

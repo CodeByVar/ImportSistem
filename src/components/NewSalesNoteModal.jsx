@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 
 // Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock libre > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
-function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, ownCommittedMap = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
+function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, ownCommittedMap = {}, existingInNoteMap = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(!isStoreOrigin);
@@ -262,6 +262,7 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                 const liveSt = stInfo.available;
                 const hasStock = liveSt > 0;
                 const pUnitTag = /^DOC/i.test(String(p.unit || '').trim()) ? 'DOC' : 'u.';
+                const alreadyInRowNum = existingInNoteMap[`pid:${p.id}`] || existingInNoteMap[`sku:${String(p.sku || '').trim().toUpperCase()}`] || null;
                 return (
                   <div
                     key={p.id}
@@ -271,17 +272,24 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
                       setSearchTerm('');
                     }}
                     className={`p-2.5 cursor-pointer rounded-lg transition-colors ${
-                      hasStock
-                        ? 'hover:bg-cyan-50 dark:hover:bg-cyan-500/20'
-                        : 'bg-rose-50/40 dark:bg-rose-950/20 hover:bg-amber-50 dark:hover:bg-amber-500/15'
+                      alreadyInRowNum
+                        ? 'bg-amber-50/75 dark:bg-amber-950/30 hover:bg-amber-100/80 dark:hover:bg-amber-500/20'
+                        : hasStock
+                          ? 'hover:bg-cyan-50 dark:hover:bg-cyan-500/20'
+                          : 'bg-rose-50/40 dark:bg-rose-950/20 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                     }`}
                   >
-                    {/* Línea 1: Código SKU + Marca + Stock Libre + Apartado */}
+                    {/* Línea 1: Código SKU + Marca + Aviso Repetido + Stock Libre + Apartado */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-mono font-black text-cyan-800 dark:text-cyan-300 text-[11px] bg-cyan-50 dark:bg-cyan-500/20 px-1.5 py-0.5 rounded border border-cyan-200 dark:border-cyan-500/30 shrink-0">
                           {p.sku}
                         </span>
+                        {alreadyInRowNum && (
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500 text-white shadow-2xs shrink-0">
+                            YA EN FILA #{alreadyInRowNum}
+                          </span>
+                        )}
                         {p.brand && (
                           <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
                             {p.brand}
@@ -475,6 +483,9 @@ export default function NewSalesNoteModal({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState('');
+  const [concurrentConflict, setConcurrentConflict] = useState(null);
+  const [mergeFeedback, setMergeFeedback] = useState('');
   const [focusRowId, setFocusRowId] = useState(null);
   const qtyInputRefs = useRef({});
   const priceInputRefs = useRef({});
@@ -503,6 +514,9 @@ export default function NewSalesNoteModal({
         setDeliveryDate(noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
         setDueDate(noteToEdit.due_date || noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
         setOriginalEditItems(Array.isArray(noteToEdit.items) ? noteToEdit.items : []);
+        setLoadedUpdatedAt(noteToEdit.updated_at || '');
+        setConcurrentConflict(null);
+        setMergeFeedback('');
         setSellerName(noteToEdit.seller_name || 'DANIEL');
         setDeliveryType(noteToEdit.delivery_type || 'A su tienda');
         setDestination(noteToEdit.delivery_destination || noteToEdit.customer_address || '');
@@ -575,6 +589,9 @@ export default function NewSalesNoteModal({
                 if (res.data.delivery_date) {
                   setDeliveryDate(res.data.delivery_date);
                 }
+                if (res.data.updated_at) {
+                  setLoadedUpdatedAt(res.data.updated_at);
+                }
                 if (res.data.items && res.data.items.length > 0) {
                   setOriginalEditItems(res.data.items);
                   setItems(res.data.items.map((it, idx) => ({
@@ -626,6 +643,9 @@ export default function NewSalesNoteModal({
         setDeliveryDate(initialIso);
         setDueDate(initialIso);
         setOriginalEditItems([]);
+        setLoadedUpdatedAt('');
+        setConcurrentConflict(null);
+        setMergeFeedback('');
         const activeCreator = getActiveSessionUserName();
         setSellerName(activeCreator);
         setDeliveryType(startAsRestock ? 'Reposición a Tienda' : 'A su tienda');
@@ -784,6 +804,167 @@ export default function NewSalesNoteModal({
   // Remove Item row
   const handleRemoveItem = (id) => {
     setItems(prev => (prev.length > 1 ? prev.filter(it => it.id !== id) : prev));
+  };
+
+  // Unir fila repetida sumando su cantidad a la primera aparición del mismo código
+  const handleMergeDuplicateRow = (sourceRowId, targetRowId) => {
+    setItems(prev => {
+      const src = prev.find(it => it.id === sourceRowId);
+      const tgt = prev.find(it => it.id === targetRowId);
+      if (!src || !tgt) return prev;
+
+      const updated = prev
+        .map(it => {
+          if (it.id !== targetRowId) return it;
+          if (it.sale_mode === 'CAJA' && src.sale_mode === 'CAJA') {
+            const combinedBoxes = Math.max(1, parseInt(it.boxes_count || 0, 10) + parseInt(src.boxes_count || 0, 10));
+            return { ...it, boxes_count: combinedBoxes };
+          }
+          if (it.sale_mode === 'UNIDAD_SUELTA' && src.sale_mode === 'UNIDAD_SUELTA') {
+            const combinedPieces = Math.round((parseFloat(it.pieces_count || 0) + parseFloat(src.pieces_count || 0)) * 100) / 100;
+            return {
+              ...it,
+              pieces_count: combinedPieces,
+              quantity: Math.round((combinedPieces / 12) * 10000) / 10000
+            };
+          }
+          const combinedQty = Math.round((getRowEffectiveQty(it) + getRowEffectiveQty(src)) * 10000) / 10000;
+          return {
+            ...it,
+            sale_mode: 'UNIDAD',
+            quantity: combinedQty
+          };
+        })
+        .filter(it => it.id !== sourceRowId);
+
+      return updated.length > 0 ? updated : prev;
+    });
+    setMergeFeedback('Cantidad sumada y fila duplicada unificada correctamente.');
+  };
+
+  // Detección en tiempo real de códigos (SKU) repetidos dentro de la lista actual
+  const { duplicateRowMap, duplicateSummarySkus } = useMemo(() => {
+    const groups = new Map();
+    items.forEach((it, idx) => {
+      const skuClean = String(it.sku || '').trim().toUpperCase();
+      const key = it.product_id ? `pid:${it.product_id}` : (skuClean ? `sku:${skuClean}` : null);
+      if (!key) return;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ rowId: it.id, rowNum: idx + 1, sku: skuClean || it.description || 'PRODUCTO' });
+    });
+
+    const rowMap = {};
+    const summarySkus = [];
+    for (const entries of groups.values()) {
+      if (entries.length > 1) {
+        summarySkus.push(entries[0].sku);
+        const first = entries[0];
+        entries.forEach((entry, pos) => {
+          rowMap[entry.rowId] = {
+            count: entries.length,
+            isFirst: pos === 0,
+            firstRowId: first.rowId,
+            firstRowNum: first.rowNum,
+            otherRowNums: entries.filter(e => e.rowId !== entry.rowId).map(e => e.rowNum)
+          };
+        });
+      }
+    }
+    return { duplicateRowMap: rowMap, duplicateSummarySkus: summarySkus };
+  }, [items]);
+
+  // Helper para mapear qué productos ya están en OTRAS filas (para marcar "YA EN FILA #X" en el buscador)
+  const getExistingMapExcludingRow = (excludeRowId) => {
+    const map = {};
+    items.forEach((it, idx) => {
+      if (it.id === excludeRowId) return;
+      if (it.product_id && !map[`pid:${it.product_id}`]) {
+        map[`pid:${it.product_id}`] = idx + 1;
+      }
+      const skuClean = String(it.sku || '').trim().toUpperCase();
+      if (skuClean && !map[`sku:${skuClean}`]) {
+        map[`sku:${skuClean}`] = idx + 1;
+      }
+    });
+    return map;
+  };
+
+  // Fusionar inteligentemente cuando 2 personas editaron la misma nota/reposición al mismo tiempo
+  const handleMergeConcurrentChanges = () => {
+    if (!concurrentConflict?.latestNote) return;
+    const latest = concurrentConflict.latestNote;
+    const origIds = new Set((originalEditItems || []).map(oi => oi.id).filter(Boolean));
+    const latestDbItems = (latest.items || []).map((it, idx) => ({
+      id: it.id || Date.now() + idx,
+      product_id: it.product_id,
+      sku: it.sku || '',
+      description: it.description || '',
+      unit_med: it.unit_med || 'UNI',
+      sale_mode: it.sale_mode || 'CAJA',
+      boxes_count: it.boxes_count || 1,
+      units_per_box: it.units_per_box || 1,
+      quantity: it.quantity || 1,
+      pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
+      unit_price: it.unit_price || '',
+      price_type: 'caja',
+      wholesale_price: 0,
+      box_price: 0,
+      special_price: 0,
+      sale_price: 0,
+      warehouse_source: it.warehouse_source || 'ALMACEN',
+      stock_now: it.current_stock_now || 0
+    }));
+
+    // Conservar los productos NUEVOS que agregó este usuario mientras el otro guardaba
+    const myNewlyAdded = items.filter(it => (it.product_id || it.sku || it.description) && !origIds.has(it.id));
+    const mergedList = [
+      ...latestDbItems,
+      ...myNewlyAdded.map((it, idx) => ({ ...it, id: Date.now() + 500 + idx }))
+    ];
+
+    setItems(mergedList.length > 0 ? mergedList : latestDbItems);
+    setOriginalEditItems(latest.items || []);
+    if (Array.isArray(latest.payments)) {
+      setExistingPayments(latest.payments);
+    }
+    setLoadedUpdatedAt(latest.updated_at || '');
+    setConcurrentConflict(null);
+    setErrorMessage('');
+    setMergeFeedback(
+      `Listas combinadas (${latestDbItems.length} productos guardados por el otro usuario + ${myNewlyAdded.length} agregados por ti). Revisa si quedó algún código repetido y presiona Guardar.`
+    );
+  };
+
+  const handleReloadLatestNote = () => {
+    if (!concurrentConflict?.latestNote) return;
+    const latest = concurrentConflict.latestNote;
+    const latestDbItems = (latest.items || []).map((it, idx) => ({
+      id: it.id || Date.now() + idx,
+      product_id: it.product_id,
+      sku: it.sku || '',
+      description: it.description || '',
+      unit_med: it.unit_med || 'UNI',
+      sale_mode: it.sale_mode || 'CAJA',
+      boxes_count: it.boxes_count || 1,
+      units_per_box: it.units_per_box || 1,
+      quantity: it.quantity || 1,
+      pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
+      unit_price: it.unit_price || '',
+      price_type: 'caja',
+      wholesale_price: 0,
+      box_price: 0,
+      special_price: 0,
+      sale_price: 0,
+      warehouse_source: it.warehouse_source || 'ALMACEN',
+      stock_now: it.current_stock_now || 0
+    }));
+    if (latestDbItems.length > 0) setItems(latestDbItems);
+    setOriginalEditItems(latest.items || []);
+    if (Array.isArray(latest.payments)) setExistingPayments(latest.payments);
+    setLoadedUpdatedAt(latest.updated_at || '');
+    setConcurrentConflict(null);
+    setErrorMessage('');
+    setMergeFeedback('Lista actualizada a la última versión guardada en el servidor.');
   };
 
   // Select product for a row
@@ -1299,10 +1480,21 @@ export default function NewSalesNoteModal({
         const res = await fetch(`/api/sales-notes/${noteToEdit.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: JSON.stringify({
+            ...payload,
+            expected_updated_at: loadedUpdatedAt || undefined
+          })
         }).then(r => r.json());
 
         if (!res.success) {
+          if (res.code === 'CONCURRENT_EDIT' && res.latestNote) {
+            setConcurrentConflict({
+              message: res.error,
+              latestNote: res.latestNote
+            });
+            setErrorMessage('');
+            return;
+          }
           throw new Error(res.error || 'Error al actualizar la nota de venta.');
         }
 
@@ -2241,6 +2433,37 @@ export default function NewSalesNoteModal({
                   </div>
                 )}
 
+                {/* Aviso de códigos repetidos dentro de la lista (especial utilidad en Reposición a Tienda) */}
+                {duplicateSummarySkus.length > 0 && (
+                  <div className="mb-3 p-2.5 sm:p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-500/60 flex items-start gap-2 text-xs text-amber-950 dark:text-amber-200 font-bold">
+                    <AlertCircle size={16} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="font-black">
+                        Código repetido detectado ({duplicateSummarySkus.length}): {duplicateSummarySkus.join(', ')}.
+                      </span>{' '}
+                      <span className="font-semibold opacity-90">
+                        Revisa las filas marcadas en naranja o toca &quot;Sumar a fila #&quot; para unir sus cantidades y evitar pedidos duplicados.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {mergeFeedback && (
+                  <div className="mb-3 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-500/40 flex items-center justify-between gap-2 text-xs text-emerald-900 dark:text-emerald-200 font-bold">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Check size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>{mergeFeedback}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMergeFeedback('')}
+                      className="p-0.5 text-emerald-700 dark:text-emerald-300 hover:opacity-75 cursor-pointer shrink-0"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+
             {/* Items Dynamic Rows: Responsive Card on Mobile, Single Row on Desktop */}
             <div className="flex flex-col gap-3">
               {items.map((it, idx) => {
@@ -2251,6 +2474,7 @@ export default function NewSalesNoteModal({
                 const effQty = getRowEffectiveQty(it);
                 const rowSubtotal = Math.round(effQty * (parseFloat(it.unit_price) || 0) * 100) / 100;
                 const rowShortage = (!isRestockMode && !isRowFromStore && it.product_id) ? shortageByProductId[it.product_id] : null;
+                const rowDup = duplicateRowMap[it.id] || null;
                 const matchedProdRow = it.product_id ? products.find(p => p.id === it.product_id) : null;
                 const physicalRowStock = it.product_id && liveStockOverrides[it.product_id] !== undefined
                   ? Number(liveStockOverrides[it.product_id])
@@ -2267,7 +2491,9 @@ export default function NewSalesNoteModal({
                     className={`rounded-xl border p-3 sm:p-3.5 bg-white dark:bg-slate-800/80 shadow-xs flex flex-col lg:flex-row lg:items-start gap-2.5 transition-colors ${
                       rowShortage
                         ? 'border-rose-400 dark:border-rose-500/70 bg-rose-50/30 dark:bg-rose-950/15'
-                        : 'border-slate-200 dark:border-slate-700/80'
+                        : rowDup
+                          ? 'border-2 border-amber-400 dark:border-amber-500/80 bg-amber-50/35 dark:bg-amber-950/20'
+                          : 'border-slate-200 dark:border-slate-700/80'
                     }`}
                   >
                     {/* 1. Producto (Buscador Combobox con ancho amplio para ver SKU y Nombre completo) */}
@@ -2281,6 +2507,22 @@ export default function NewSalesNoteModal({
                                 : `Disp. libre: ${Math.max(0, displayStock)} ${unitShortLabel}${rowOtherCommitted > 0 ? ` • Apartado: ${rowOtherCommitted} ${unitShortLabel}` : ''}`)
                               : 'Código y Nombre'}) *
                           </span>
+                          {rowDup && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-black inline-flex items-center gap-1 shadow-2xs">
+                              <AlertCircle size={10} />
+                              <span>REPETIDO (Fila #{rowDup.otherRowNums.join(', #')})</span>
+                            </span>
+                          )}
+                          {rowDup && !rowDup.isFirst && (
+                            <button
+                              type="button"
+                              onClick={() => handleMergeDuplicateRow(it.id, rowDup.firstRowId)}
+                              className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black cursor-pointer transition-colors shadow-2xs"
+                              title={`Sumar la cantidad de esta fila a la fila #${rowDup.firstRowNum} y quitar la duplicada`}
+                            >
+                              Sumar a fila #{rowDup.firstRowNum}
+                            </button>
+                          )}
                           {isDozen && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-300 text-[10px] font-black">
                               DOCENA (1 DOC = 12 u. • {it.units_per_box || 1} DOC/cj)
@@ -2304,6 +2546,7 @@ export default function NewSalesNoteModal({
                         isStoreOrigin={isRowFromStore}
                         liveStockOverrides={liveStockOverrides}
                         ownCommittedMap={ownCommittedMap}
+                        existingInNoteMap={getExistingMapExcludingRow(it.id)}
                         shouldAutoFocus={focusRowId === it.id}
                         onAutoFocusDone={() => setFocusRowId(prev => (prev === it.id ? null : prev))}
                         onSelectProduct={(p) => handleSelectProduct(it.id, p)}
@@ -3341,6 +3584,41 @@ export default function NewSalesNoteModal({
                   </span>
                 </div>
               </label>
+            </div>
+          )}
+
+          {/* Alerta de Edición Simultánea (2 personas editando la misma lista a la vez) */}
+          {concurrentConflict && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-500/70 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+              <div className="flex items-start gap-2.5 text-amber-950 dark:text-amber-100">
+                <AlertCircle size={19} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-black">
+                    Edición Simultánea Detectada — Tu cambio se detuvo para no borrar lo del otro usuario
+                  </div>
+                  <p className="text-[11px] sm:text-xs text-amber-900 dark:text-amber-200 mt-0.5 leading-snug">
+                    {concurrentConflict.message}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleMergeConcurrentChanges}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Check size={14} />
+                  <span>Combinar listas (Mantener lo de ambos)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReloadLatestNote}
+                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw size={13} />
+                  <span>Recargar versión del servidor</span>
+                </button>
+              </div>
             </div>
           )}
 
