@@ -24,11 +24,27 @@ import {
 } from 'lucide-react';
 
 // Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
-function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, isStoreOrigin = false }) {
+function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(!isStoreOrigin);
   const containerRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (shouldAutoFocus && !item.product_id && inputRef.current) {
+      const timer = setTimeout(() => {
+        if (inputRef.current) {
+          inputRef.current.focus();
+          inputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setIsOpen(true);
+        }
+        if (onAutoFocusDone) onAutoFocusDone();
+      }, 40);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [shouldAutoFocus, item.product_id, onAutoFocusDone]);
 
   useEffect(() => {
     if (isStoreOrigin) {
@@ -135,6 +151,7 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
           className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none z-10"
         />
         <input
+          ref={inputRef}
           type="text"
           className="form-input text-xs sm:text-sm h-10 sm:h-11 w-full bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-700 rounded-xl"
           style={{ paddingLeft: '40px', paddingRight: searchTerm ? '36px' : '12px' }}
@@ -145,6 +162,16 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
             setIsOpen(true);
           }}
           onFocus={() => setIsOpen(true)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (searchTerm.trim() && filteredProducts.length > 0) {
+                onSelectProduct(filteredProducts[0]);
+                setSearchTerm('');
+                setIsOpen(false);
+              }
+            }
+          }}
         />
         {searchTerm && (
           <button
@@ -394,6 +421,9 @@ export default function NewSalesNoteModal({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [focusRowId, setFocusRowId] = useState(null);
+  const qtyInputRefs = useRef({});
+  const priceInputRefs = useRef({});
 
   // Fetch customers and reset/load form on open
   useEffect(() => {
@@ -566,10 +596,11 @@ export default function NewSalesNoteModal({
         setNewPayments([
           {
             tempId: Date.now() + 1,
-            payment_method: 'POR EFECTIVO',
+            payment_method: 'POR EFECTIVO Y TRANSFERENCIA',
             amount: '',
             amount_cash: '',
             amount_qr: '',
+            amount_discount: '',
             qr_account: 'CUENTA JAIME',
             payment_date: defaultDate || getLocalDateIso(),
             registered_by: activeCreator
@@ -658,13 +689,14 @@ export default function NewSalesNoteModal({
     }
   };
 
-  // Add Item row
+  // Add Item row (y enfocar automáticamente el buscador de código SKU de la nueva fila)
   const handleAddItem = () => {
     const isStoreQuick = dispatchChannel === 'VENTA_RAPIDA_TIENDA';
+    const newRowId = Date.now() + Math.random();
     setItems(prev => [
       ...prev,
       {
-        id: Date.now() + Math.random(),
+        id: newRowId,
         product_id: null,
         sku: '',
         description: '',
@@ -673,6 +705,7 @@ export default function NewSalesNoteModal({
         boxes_count: 1,
         units_per_box: 1,
         quantity: 1,
+        pieces_count: 6,
         unit_price: '',
         price_type: isStoreQuick ? 'mayor' : 'caja',
         wholesale_price: 0,
@@ -683,6 +716,7 @@ export default function NewSalesNoteModal({
         stock_now: 0
       }
     ]);
+    setFocusRowId(newRowId);
   };
 
   // Remove Item row
@@ -746,6 +780,15 @@ export default function NewSalesNoteModal({
         stock_now: prod.current_stock
       };
     }));
+
+    // Al elegir un producto, mover el foco directo al campo de Cajas/Cantidad para mantener el ritmo rápido
+    setTimeout(() => {
+      const qtyEl = qtyInputRefs.current[itemId];
+      if (qtyEl) {
+        qtyEl.focus();
+        qtyEl.select?.();
+      }
+    }, 50);
   };
 
   // Clear product from row to search again
@@ -976,11 +1019,12 @@ export default function NewSalesNoteModal({
 
   const existingPaidSum = existingPayments.reduce((acc, p) => acc + (parseFloat(p.amount) || 0), 0);
   const newPaidSum = newPayments.reduce((acc, p) => {
-    if (p.payment_method === 'POR EFECTIVO Y TRANSFERENCIA') {
-      const c = parseFloat(p.amount_cash) || 0;
-      const q = parseFloat(p.amount_qr) || 0;
-      const d = parseFloat(p.amount_discount) || 0;
-      return acc + c + q + d;
+    const c = parseFloat(p.amount_cash) || 0;
+    const q = parseFloat(p.amount_qr) || 0;
+    const d = parseFloat(p.amount_discount) || 0;
+    const splitSum = c + q + d;
+    if (splitSum > 0 || p.payment_method === 'POR EFECTIVO Y TRANSFERENCIA') {
+      return acc + splitSum;
     }
     return acc + (parseFloat(p.amount) || 0);
   }, 0);
@@ -1101,30 +1145,33 @@ export default function NewSalesNoteModal({
         payments: (isRestockMode || isQuoteMode) ? [] : (() => {
           const list = [];
           newPayments.forEach(p => {
-            if (p.payment_method === 'POR EFECTIVO Y TRANSFERENCIA') {
-              const cash = parseFloat(p.amount_cash) || 0;
-              const qr = parseFloat(p.amount_qr) || 0;
-              const disc = parseFloat(p.amount_discount) || 0;
+            const cash = parseFloat(p.amount_cash) || 0;
+            const qr = parseFloat(p.amount_qr) || 0;
+            const disc = parseFloat(p.amount_discount) || 0;
+            const hasSplitAmounts = cash > 0 || qr > 0 || disc > 0;
+
+            if (hasSplitAmounts || p.payment_method === 'POR EFECTIVO Y TRANSFERENCIA') {
               const qrAcc = p.qr_account || 'CUENTA JAIME';
+              const isMixedBoth = cash > 0 && qr > 0;
 
               if (cash > 0) {
                 list.push({
                   is_new: true,
                   payment_method: 'POR EFECTIVO',
-                  account_info: `Parte Efectivo (Pago Mixto)`,
+                  account_info: isMixedBoth ? 'Parte Efectivo (Pago Mixto)' : 'Pago a Cuenta en Efectivo',
                   amount: cash,
                   payment_date: p.payment_date || date,
-                  registered_by: p.registered_by || sellerName || 'DANIEL'
+                  registered_by: p.registered_by || sellerName || 'VENTAS'
                 });
               }
               if (qr > 0) {
                 list.push({
                   is_new: true,
                   payment_method: `POR TRANSFERENCIA QR ${qrAcc}`,
-                  account_info: `Parte QR ${qrAcc} (Pago Mixto)`,
+                  account_info: isMixedBoth ? `Parte QR ${qrAcc} (Pago Mixto)` : `Pago a Cuenta QR ${qrAcc}`,
                   amount: qr,
                   payment_date: p.payment_date || date,
-                  registered_by: p.registered_by || sellerName || 'DANIEL'
+                  registered_by: p.registered_by || sellerName || 'VENTAS'
                 });
               }
               if (disc > 0) {
@@ -1134,7 +1181,7 @@ export default function NewSalesNoteModal({
                   account_info: 'Rebaja / Descuento aplicado',
                   amount: disc,
                   payment_date: p.payment_date || date,
-                  registered_by: p.registered_by || sellerName || 'DANIEL'
+                  registered_by: p.registered_by || sellerName || 'VENTAS'
                 });
               }
             } else {
@@ -1142,11 +1189,11 @@ export default function NewSalesNoteModal({
               if (amt > 0) {
                 list.push({
                   is_new: true,
-                  payment_method: p.payment_method,
+                  payment_method: p.payment_method || 'POR EFECTIVO',
                   account_info: '',
                   amount: amt,
                   payment_date: p.payment_date || date,
-                  registered_by: p.registered_by || sellerName || 'DANIEL'
+                  registered_by: p.registered_by || sellerName || 'VENTAS'
                 });
               }
             }
@@ -2089,6 +2136,8 @@ export default function NewSalesNoteModal({
                         item={it}
                         isStoreOrigin={isRowFromStore}
                         liveStockOverrides={liveStockOverrides}
+                        shouldAutoFocus={focusRowId === it.id}
+                        onAutoFocusDone={() => setFocusRowId(prev => (prev === it.id ? null : prev))}
                         onSelectProduct={(p) => handleSelectProduct(it.id, p)}
                         onClearProduct={() => handleClearProduct(it.id)}
                       />
@@ -2171,6 +2220,7 @@ export default function NewSalesNoteModal({
                               Cajas
                             </label>
                             <input 
+                              ref={el => { qtyInputRefs.current[it.id] = el; }}
                               type="number" 
                               min="1"
                               max="999"
@@ -2178,6 +2228,17 @@ export default function NewSalesNoteModal({
                               style={{ padding: '4px 4px', lineHeight: '1.3' }}
                               value={it.boxes_count}
                               onChange={e => handleUpdateItem(it.id, 'boxes_count', e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (isRestockMode) {
+                                    handleAddItem();
+                                  } else if (priceInputRefs.current[it.id]) {
+                                    priceInputRefs.current[it.id].focus();
+                                    priceInputRefs.current[it.id].select?.();
+                                  }
+                                }
+                              }}
                               required
                             />
                           </div>
@@ -2203,6 +2264,7 @@ export default function NewSalesNoteModal({
                             Unid. (pzas)
                           </label>
                           <input 
+                            ref={el => { qtyInputRefs.current[it.id] = el; }}
                             type="number" 
                             min="1"
                             step="1"
@@ -2214,6 +2276,17 @@ export default function NewSalesNoteModal({
                               const pcs = e.target.value;
                               const eqDoc = Math.round(((parseFloat(pcs) || 0) / 12) * 10000) / 10000;
                               handleUpdateItem(it.id, { pieces_count: pcs, quantity: eqDoc });
+                            }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (isRestockMode) {
+                                  handleAddItem();
+                                } else if (priceInputRefs.current[it.id]) {
+                                  priceInputRefs.current[it.id].focus();
+                                  priceInputRefs.current[it.id].select?.();
+                                }
+                              }
                             }}
                             required
                           />
@@ -2228,6 +2301,7 @@ export default function NewSalesNoteModal({
                             {isDozen ? 'Cant. DOC' : 'Cant. Unid.'}
                           </label>
                           <input 
+                            ref={el => { qtyInputRefs.current[it.id] = el; }}
                             type="number" 
                             min={isDozen ? '0.25' : '1'}
                             step={isDozen ? '0.25' : '1'}
@@ -2236,6 +2310,17 @@ export default function NewSalesNoteModal({
                             style={{ padding: '6px 4px', lineHeight: '1.3' }}
                             value={it.quantity}
                             onChange={e => handleUpdateItem(it.id, 'quantity', e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                if (isRestockMode) {
+                                  handleAddItem();
+                                } else if (priceInputRefs.current[it.id]) {
+                                  priceInputRefs.current[it.id].focus();
+                                  priceInputRefs.current[it.id].select?.();
+                                }
+                              }
+                            }}
                             required
                           />
                           {isDozen && (
@@ -2278,6 +2363,7 @@ export default function NewSalesNoteModal({
                           )}
                         </div>
                         <input 
+                          ref={el => { priceInputRefs.current[it.id] = el; }}
                           type="number" 
                           step="0.01" 
                           min="0"
@@ -2292,6 +2378,24 @@ export default function NewSalesNoteModal({
                               unit_price: val,
                               price_type: 'manual'
                             });
+                          }}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (idx === items.length - 1) {
+                                handleAddItem();
+                              } else {
+                                const nextRow = items[idx + 1];
+                                if (nextRow) {
+                                  if (!nextRow.product_id) {
+                                    setFocusRowId(nextRow.id);
+                                  } else if (qtyInputRefs.current[nextRow.id]) {
+                                    qtyInputRefs.current[nextRow.id].focus();
+                                    qtyInputRefs.current[nextRow.id].select?.();
+                                  }
+                                }
+                              }
+                            }
                           }}
                           required
                         />
@@ -2398,6 +2502,22 @@ export default function NewSalesNoteModal({
                   </div>
                 );
               })}
+            </div>
+
+            {/* Botón Inferior Rápido: Agregar Producto sin tener que subir + Atajo Enter */}
+            <div className="mt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleAddItem}
+                className="w-full sm:w-auto py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                title="Agregar una nueva fila y saltar directo al código del siguiente producto"
+              >
+                <Plus size={16} />
+                <span>Agregar Otro Producto</span>
+              </button>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 text-center sm:text-right">
+                Atajo rápido: presiona <strong className="text-slate-700 dark:text-slate-200">Enter</strong> en {isRestockMode ? 'Cantidad' : 'Precio'} para agregar el siguiente producto automáticamente.
+              </span>
             </div>
 
             {/* Warehouse batch helpers */}
@@ -2611,7 +2731,7 @@ export default function NewSalesNoteModal({
                             color: 'var(--cyan-primary, #0284c7)',
                             border: '1px solid rgba(2, 132, 199, 0.25)'
                           }}>
-                            {p.payment_method?.includes('QR') || p.payment_method?.includes('TR') ? '📱' : p.payment_method?.includes('BANC') ? '🏦' : '💵'} {p.payment_method}
+                            {p.payment_method}
                           </span>
 
                           <span style={{
@@ -2621,9 +2741,12 @@ export default function NewSalesNoteModal({
                             borderRadius: '5px',
                             background: 'rgba(99, 102, 241, 0.1)',
                             color: 'var(--indigo-brand, #6366f1)',
-                            border: '1px solid rgba(99, 102, 241, 0.25)'
+                            border: '1px solid rgba(99, 102, 241, 0.25)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
                           }}>
-                            👤 Cobró: {p.registered_by || 'DANIEL'}
+                            <User size={12} /> Cobró: {p.registered_by || 'VENTAS'}
                           </span>
 
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
