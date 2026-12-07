@@ -52,118 +52,114 @@ export default function FinancialChart({
   const costosArea = costosPath ? `${costosPath} L ${chartWidth} ${chartHeight} L 0 ${chartHeight} Z` : '';
 
   return (
-    <div className="glass-panel" style={{
-      padding: '22px',
-      borderRadius: '16px',
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'space-between',
-      gap: '18px'
-    }}>
-      <div>
-        {/* Header del Panel */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '10px',
-              background: 'rgba(5, 150, 105, 0.1)',
-              color: '#059669',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <TrendingUp size={18} />
-            </div>
-            <div>
-              <h3 className="font-heading" style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                Rendimiento Financiero Semestral
-              </h3>
-              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                Evolución de ventas facturadas vs costos de mercadería
-              </span>
-            </div>
+    <div className="dash-section-card" style={{ justifyContent: 'space-between' }}>
+      {/* Header del Panel con Degradado Esmeralda */}
+      <div className="dash-section-header dash-section-header-emerald">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '10px',
+            background: 'rgba(255, 255, 255, 0.22)',
+            border: '1px solid rgba(255, 255, 255, 0.35)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <TrendingUp size={18} />
           </div>
-
-          {/* Controles: Vista (Barras / Área) y Filtros */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* View Mode Toggle */}
-            <div style={{
-              display: 'flex',
-              background: 'rgba(15, 23, 42, 0.05)',
-              padding: '2px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-glass)'
-            }}>
-              <button
-                type="button"
-                onClick={() => setViewMode('bar')}
-                title="Vista de Barras"
-                style={{
-                  padding: '3px 7px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  background: viewMode === 'bar' ? 'var(--bg-dark-card)' : 'transparent',
-                  color: viewMode === 'bar' ? 'var(--text-main)' : 'var(--text-muted)'
-                }}
-              >
-                <BarChart2 size={13} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('area')}
-                title="Vista de Curva / Área"
-                style={{
-                  padding: '3px 7px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  background: viewMode === 'area' ? 'var(--bg-dark-card)' : 'transparent',
-                  color: viewMode === 'area' ? 'var(--text-main)' : 'var(--text-muted)'
-                }}
-              >
-                <Activity size={13} />
-              </button>
-            </div>
-
-            {/* Filter Buttons */}
-            <div style={{
-              display: 'flex',
-              gap: '3px',
-              background: 'rgba(15, 23, 42, 0.05)',
-              padding: '2px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-glass)'
-            }}>
-              {[
-                { id: 'ALL', label: 'Todos' },
-                { id: 'VENTAS', label: 'Ventas' },
-                { id: 'COSTOS', label: 'Costos' }
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setChartFilter(f.id)}
-                  style={{
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: chartFilter === f.id ? (f.id === 'VENTAS' ? '#FF8C00' : f.id === 'COSTOS' ? '#1e293b' : 'var(--bg-dark-card)') : 'transparent',
-                    color: chartFilter === f.id ? (f.id === 'ALL' ? 'var(--text-main)' : '#ffffff') : 'var(--text-muted)',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+          <div>
+            <h3 className="font-heading" style={{ fontSize: '0.98rem', fontWeight: 900, color: '#ffffff', margin: 0 }}>
+              Rendimiento Financiero Semestral
+            </h3>
+            <span style={{ fontSize: '0.73rem', color: '#d1fae5' }}>
+              Evolución de ventas facturadas vs costos de mercadería
+            </span>
           </div>
         </div>
+
+        {/* Controles: Vista (Barras / Área) y Filtros */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {/* View Mode Toggle */}
+          <div style={{
+            display: 'flex',
+            background: 'rgba(0, 0, 0, 0.18)',
+            padding: '2px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255, 255, 255, 0.25)'
+          }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('bar')}
+              title="Vista de Barras"
+              style={{
+                padding: '3px 7px',
+                borderRadius: '6px',
+                border: 'none',
+                cursor: 'pointer',
+                background: viewMode === 'bar' ? '#ffffff' : 'transparent',
+                color: viewMode === 'bar' ? '#047857' : '#d1fae5'
+              }}
+            >
+              <BarChart2 size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('area')}
+              title="Vista de Curva / Área"
+              style={{
+                padding: '3px 7px',
+                borderRadius: '6px',
+                border: 'none',
+                cursor: 'pointer',
+                background: viewMode === 'area' ? '#ffffff' : 'transparent',
+                color: viewMode === 'area' ? '#047857' : '#d1fae5'
+              }}
+            >
+              <Activity size={13} />
+            </button>
+          </div>
+
+          {/* Filter Buttons */}
+          <div style={{
+            display: 'flex',
+            gap: '3px',
+            background: 'rgba(0, 0, 0, 0.18)',
+            padding: '2px',
+            borderRadius: '8px',
+            border: '1px solid rgba(255, 255, 255, 0.25)'
+          }}>
+            {[
+              { id: 'ALL', label: 'Todos' },
+              { id: 'VENTAS', label: 'Ventas' },
+              { id: 'COSTOS', label: 'Costos' }
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setChartFilter(f.id)}
+                style={{
+                  padding: '3px 8px',
+                  borderRadius: '6px',
+                  fontSize: '0.68rem',
+                  fontWeight: 800,
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: chartFilter === f.id ? (f.id === 'VENTAS' ? '#FF8C00' : f.id === 'COSTOS' ? '#0B2241' : '#ffffff') : 'transparent',
+                  color: chartFilter === f.id ? (f.id === 'ALL' ? '#047857' : '#ffffff') : '#ecfdf5',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, justifyContent: 'space-between' }}>
+        <div>
 
         {/* Floating Tooltip Pill */}
         <div style={{
@@ -522,6 +518,7 @@ export default function FinancialChart({
           </div>
         )}
 
+      </div>
       </div>
     </div>
   );

@@ -10,45 +10,47 @@ export default function WarehouseStock({
   const [hoveredCatId, setHoveredCatId] = useState(null);
 
   return (
-    <div className="glass-panel" style={{
-      padding: '22px',
-      borderRadius: '16px',
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'space-between',
-      gap: '18px'
-    }}>
-      <div>
-        {/* Header del Panel */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '10px',
-              background: 'rgba(2, 132, 199, 0.1)',
-              color: '#0284c7',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <Building2 size={18} />
-            </div>
-            <div>
-              <h3 className="font-heading" style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                Almacenes & Puntos de Stock
-              </h3>
-              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                Ubicación física y capital valorizado
-              </span>
-            </div>
+    <div className="dash-section-card" style={{ justifyContent: 'space-between' }}>
+      {/* Header del Panel con Degradado Azul Océano */}
+      <div className="dash-section-header dash-section-header-blue">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '10px',
+            background: 'rgba(255, 255, 255, 0.22)',
+            border: '1px solid rgba(255, 255, 255, 0.35)',
+            color: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <Building2 size={18} />
           </div>
-          <span className="badge badge-cyan" style={{ fontSize: '0.70rem' }}>
-            3 Ubicaciones
-          </span>
+          <div>
+            <h3 className="font-heading" style={{ fontSize: '0.98rem', fontWeight: 900, color: '#ffffff', margin: 0 }}>
+              Almacenes & Puntos de Stock
+            </h3>
+            <span style={{ fontSize: '0.73rem', color: '#e0f2fe' }}>
+              Ubicación física y capital valorizado
+            </span>
+          </div>
         </div>
+        <span style={{
+          fontSize: '0.70rem',
+          fontWeight: 800,
+          padding: '3px 10px',
+          borderRadius: '999px',
+          background: 'rgba(255, 255, 255, 0.22)',
+          border: '1px solid rgba(255, 255, 255, 0.35)',
+          color: '#ffffff'
+        }}>
+          3 Ubicaciones
+        </span>
+      </div>
 
-        {/* 3 Almacén Cards con Visual Share Bars */}
+      <div style={{ padding: '18px 20px', flex: 1 }}>
+        {/* 3 Almacén Cards con Color Propio y Visual Share Bars */}
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(3, 1fr)',
@@ -56,9 +58,7 @@ export default function WarehouseStock({
           marginBottom: '20px'
         }}>
           {/* Almacén Central */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.04)',
-            border: '1px solid var(--border-glass)',
+          <div className="dash-wh-sky" style={{
             borderRadius: '12px',
             padding: '12px 14px',
             display: 'flex',
@@ -66,26 +66,24 @@ export default function WarehouseStock({
             justifyContent: 'space-between'
           }}>
             <div>
-              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#0369a1', textTransform: 'uppercase' }}>
                 CASA CUBANO
               </div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '4px' }}>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
                 {formatShortMoney(totalStockValuationCostBob * 0.75)}
               </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px', fontWeight: 600 }}>
                 Central (75%)
               </div>
             </div>
             {/* Share bar */}
-            <div style={{ width: '100%', height: '3px', background: 'rgba(2, 132, 199, 0.15)', borderRadius: '999px', marginTop: '8px', overflow: 'hidden' }}>
+            <div style={{ width: '100%', height: '4px', background: 'rgba(2, 132, 199, 0.18)', borderRadius: '999px', marginTop: '8px', overflow: 'hidden' }}>
               <div style={{ width: '75%', height: '100%', background: '#0284c7', borderRadius: '999px' }} />
             </div>
           </div>
 
           {/* Tienda La Pampa */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.04)',
-            border: '1px solid var(--border-glass)',
+          <div className="dash-wh-emerald" style={{
             borderRadius: '12px',
             padding: '12px 14px',
             display: 'flex',
@@ -93,26 +91,24 @@ export default function WarehouseStock({
             justifyContent: 'space-between'
           }}>
             <div>
-              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#047857', textTransform: 'uppercase' }}>
                 LA PAMPA
               </div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '4px' }}>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
                 {formatShortMoney(totalStockValuationCostBob * 0.15)}
               </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px', fontWeight: 600 }}>
                 Mostrador (15%)
               </div>
             </div>
             {/* Share bar */}
-            <div style={{ width: '100%', height: '3px', background: 'rgba(5, 150, 105, 0.15)', borderRadius: '999px', marginTop: '8px', overflow: 'hidden' }}>
+            <div style={{ width: '100%', height: '4px', background: 'rgba(5, 150, 105, 0.18)', borderRadius: '999px', marginTop: '8px', overflow: 'hidden' }}>
               <div style={{ width: '15%', height: '100%', background: '#059669', borderRadius: '999px' }} />
             </div>
           </div>
 
           {/* En Tránsito */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.04)',
-            border: '1px solid var(--border-glass)',
+          <div className="dash-wh-orange" style={{
             borderRadius: '12px',
             padding: '12px 14px',
             display: 'flex',
@@ -120,19 +116,19 @@ export default function WarehouseStock({
             justifyContent: 'space-between'
           }}>
             <div>
-              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#FF8C00', textTransform: 'uppercase' }}>
+              <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#c2410c', textTransform: 'uppercase' }}>
                 EN TRÁNSITO
               </div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '4px' }}>
+              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
                 {formatShortMoney(totalStockValuationCostBob * 0.10)}
               </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px', fontWeight: 600 }}>
                 Arica/Aduana (10%)
               </div>
             </div>
             {/* Share bar */}
-            <div style={{ width: '100%', height: '3px', background: 'rgba(255, 140, 0, 0.15)', borderRadius: '999px', marginTop: '8px', overflow: 'hidden' }}>
-              <div style={{ width: '10%', height: '100%', background: '#FF8C00', borderRadius: '999px' }} />
+            <div style={{ width: '100%', height: '4px', background: 'rgba(255, 140, 0, 0.2)', borderRadius: '999px', marginTop: '8px', overflow: 'hidden' }}>
+              <div style={{ width: '10%', height: '100%', background: '#f97316', borderRadius: '999px' }} />
             </div>
           </div>
         </div>
@@ -190,10 +186,11 @@ export default function WarehouseStock({
                   onMouseEnter={() => setHoveredCatId(cat.id)}
                   onMouseLeave={() => setHoveredCatId(null)}
                   style={{
-                    padding: '8px 12px',
+                    padding: '9px 12px',
                     borderRadius: '10px',
-                    background: isHovered ? 'rgba(255, 140, 0, 0.05)' : 'rgba(15, 23, 42, 0.03)',
-                    border: isHovered ? '1px solid rgba(255, 140, 0, 0.25)' : '1px solid var(--border-glass)',
+                    background: isHovered ? 'rgba(255, 140, 0, 0.08)' : 'rgba(15, 23, 42, 0.03)',
+                    border: isHovered ? `1px solid ${cat.color}` : '1px solid var(--border-glass)',
+                    borderLeft: `4px solid ${cat.color}`,
                     transition: 'all 0.15s ease',
                     cursor: 'pointer'
                   }}

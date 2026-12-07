@@ -308,42 +308,52 @@ export default function ModernDashboard({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       
-      {/* 1. HEADER PRINCIPAL CON SELECTOR DE VISTA PARA SUPER ADMIN */}
-      <div style={{
+      {/* 1. HEADER PRINCIPAL CORPORATIVO NAVY + NARANJA RIVERO CON SELECTOR DE VISTA */}
+      <div className="dash-hero-banner" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '14px',
-        marginBottom: '6px'
+        gap: '14px'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '12px',
-            background: 'rgba(255, 140, 0, 0.12)',
-            border: '1px solid rgba(255, 140, 0, 0.25)',
+            width: '44px',
+            height: '44px',
+            borderRadius: '13px',
+            background: 'linear-gradient(135deg, #FF8C00 0%, #FFB020 100%)',
+            boxShadow: '0 4px 14px rgba(255, 140, 0, 0.4)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#FF8C00',
+            color: '#0B2241',
             flexShrink: 0
           }}>
-            <LayoutDashboard size={22} />
+            <LayoutDashboard size={22} strokeWidth={2.4} />
           </div>
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h2 className="font-heading" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+              <h2 className="font-heading" style={{ fontSize: '1.22rem', fontWeight: 900, color: '#ffffff', margin: 0, letterSpacing: '-0.01em' }}>
                 Panel de Control Gerencial & Financiero
               </h2>
-              <span className="badge badge-emerald" style={{ fontSize: '0.70rem', padding: '2px 8px' }}>
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
+              <span style={{
+                fontSize: '0.70rem',
+                fontWeight: 800,
+                padding: '3px 9px',
+                borderRadius: '999px',
+                background: 'rgba(16, 185, 129, 0.22)',
+                border: '1px solid rgba(52, 211, 153, 0.5)',
+                color: '#a7f3d0',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}>
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#34d399' }} />
                 SISCONTROL • Cochabamba
               </span>
             </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px', margin: 0 }}>
+            <p style={{ fontSize: '0.78rem', color: '#cbd5e1', marginTop: '3px', margin: 0 }}>
               Supervisión de inventario valorizado, notas de venta y contenedores en tránsito ({totalProductsCount.toLocaleString()} productos).
             </p>
           </div>
@@ -351,14 +361,14 @@ export default function ModernDashboard({
 
         {/* Selector de Vistas de Dashboard para Super Admin */}
         {isSuperAdmin && (
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs">
+          <div className="flex items-center gap-1.5 p-1 bg-white/10 backdrop-blur-sm rounded-2xl border border-white/20 text-xs">
             <button
               type="button"
               onClick={() => setAdminViewMode('EJECUTIVO')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-xl font-extrabold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                 adminViewMode === 'EJECUTIVO' 
-                  ? 'bg-white dark:bg-slate-900 text-orange-600 shadow-sm' 
-                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
+                  ? 'bg-[#FF8C00] text-[#0B2241] shadow-md shadow-orange-500/30' 
+                  : 'text-slate-200 hover:text-white hover:bg-white/10'
               }`}
             >
               <Crown size={13} />
@@ -367,7 +377,7 @@ export default function ModernDashboard({
             <button
               type="button"
               onClick={() => setAdminViewMode('VENTAS')}
-              className="px-3 py-1.5 rounded-xl font-bold text-slate-500 hover:text-orange-600 dark:hover:text-orange-400 transition-all cursor-pointer inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-xl font-bold text-slate-200 hover:text-white hover:bg-white/15 transition-all cursor-pointer inline-flex items-center gap-1.5"
               title="Previsualizar el dashboard de Ventas"
             >
               <Briefcase size={13} />
@@ -376,7 +386,7 @@ export default function ModernDashboard({
             <button
               type="button"
               onClick={() => setAdminViewMode('ALMACEN')}
-              className="px-3 py-1.5 rounded-xl font-bold text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all cursor-pointer inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-xl font-bold text-slate-200 hover:text-white hover:bg-white/15 transition-all cursor-pointer inline-flex items-center gap-1.5"
               title="Previsualizar el dashboard de Almacén"
             >
               <Package size={13} />

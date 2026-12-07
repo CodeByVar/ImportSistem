@@ -11,24 +11,14 @@ export default function RecentActivityTable({
   onSelectTab 
 }) {
   return (
-    <div className="glass-panel" style={{
-      padding: '22px',
-      borderRadius: '16px'
-    }}>
-      {/* Table Controls Header */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '14px',
-        marginBottom: '16px'
-      }}>
+    <div className="dash-section-card">
+      {/* Table Controls Header con Degradado Navy Corporativo */}
+      <div className="dash-section-header dash-section-header-navy">
         <div>
-          <h3 className="font-heading" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+          <h3 className="font-heading" style={{ fontSize: '1rem', fontWeight: 900, color: '#ffffff', margin: 0 }}>
             Actividades Recientes & Movimientos
           </h3>
-          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: '0.73rem', color: '#cbd5e1' }}>
             Últimas entradas de contenedores, lotes y despachos por nota de venta
           </span>
         </div>
@@ -36,7 +26,7 @@ export default function RecentActivityTable({
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           {/* Search Input */}
           <div style={{ position: 'relative' }}>
-            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
             <input
               type="text"
               placeholder="Buscar por NV, producto o cliente..."
@@ -46,9 +36,9 @@ export default function RecentActivityTable({
                 padding: '7px 12px 7px 30px',
                 fontSize: '0.75rem',
                 borderRadius: '9px',
-                border: '1px solid var(--border-glass)',
-                background: 'rgba(15, 23, 42, 0.04)',
-                color: 'var(--text-main)',
+                border: '1px solid rgba(255, 255, 255, 0.24)',
+                background: 'rgba(255, 255, 255, 0.12)',
+                color: '#ffffff',
                 width: '240px',
                 outline: 'none'
               }}
@@ -59,10 +49,10 @@ export default function RecentActivityTable({
           <div style={{
             display: 'flex',
             gap: '4px',
-            background: 'rgba(15, 23, 42, 0.05)',
+            background: 'rgba(255, 255, 255, 0.12)',
             padding: '3px',
             borderRadius: '9px',
-            border: '1px solid var(--border-glass)'
+            border: '1px solid rgba(255, 255, 255, 0.22)'
           }}>
             {[
               { id: 'ALL', label: 'Todos' },
@@ -77,11 +67,11 @@ export default function RecentActivityTable({
                   padding: '5px 12px',
                   borderRadius: '7px',
                   fontSize: '0.72rem',
-                  fontWeight: 700,
+                  fontWeight: 800,
                   border: 'none',
                   cursor: 'pointer',
-                  background: movementFilter === f.id ? (f.id === 'SALIDA' ? '#FF8C00' : f.id === 'ENTRADA' ? '#0284c7' : 'var(--bg-dark-card)') : 'transparent',
-                  color: movementFilter === f.id ? (f.id === 'ALL' ? 'var(--text-main)' : '#ffffff') : 'var(--text-muted)',
+                  background: movementFilter === f.id ? (f.id === 'SALIDA' ? '#FF8C00' : f.id === 'ENTRADA' ? '#0284c7' : '#ffffff') : 'transparent',
+                  color: movementFilter === f.id ? (f.id === 'ALL' ? '#0B2241' : '#ffffff') : '#e2e8f0',
                   transition: 'all 0.15s ease'
                 }}
               >
@@ -92,6 +82,7 @@ export default function RecentActivityTable({
         </div>
       </div>
 
+      <div style={{ padding: '16px 18px' }}>
       {/* Responsive Table */}
       <div style={{
         overflowX: 'auto',
@@ -101,13 +92,13 @@ export default function RecentActivityTable({
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.76rem' }}>
           <thead>
             <tr style={{
-              background: 'rgba(15, 23, 42, 0.04)',
-              borderBottom: '1px solid var(--border-glass)',
-              color: 'var(--text-muted)',
-              fontWeight: 700,
+              background: '#0B2241',
+              borderBottom: '2px solid #FF8C00',
+              color: '#ffffff',
+              fontWeight: 800,
               textTransform: 'uppercase',
               fontSize: '0.68rem',
-              letterSpacing: '0.04em'
+              letterSpacing: '0.05em'
             }}>
               <th style={{ padding: '12px 16px' }}>N° REFERENCIA</th>
               <th style={{ padding: '12px 16px' }}>PRODUCTO / OPERACIÓN</th>
@@ -192,6 +183,7 @@ export default function RecentActivityTable({
         >
           Ver Historial Completo en Kardex <ArrowRight size={12} />
         </button>
+      </div>
       </div>
     </div>
   );
