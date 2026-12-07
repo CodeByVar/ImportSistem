@@ -198,6 +198,7 @@ export default function EditProductModal({ isOpen, onClose, product, onProductUp
                 <input
                   type="number"
                   min="0"
+                  step="any"
                   value={formData.current_stock}
                   onChange={e => setFormData({ ...formData, current_stock: e.target.value })}
                   className="form-input text-xs font-mono font-black h-10 w-full"

@@ -19,6 +19,21 @@ function getWarehouseLabel(src) {
   return 'ALMACÉN';
 }
 
+function formatItemQtyDisplay(it) {
+  if (it.sale_mode === 'CAJA') return String(it.units_per_box || 1);
+  const isDoc = /^DOC/i.test(String(it.unit_med || '').trim());
+  const q = Number(it.quantity || 0);
+  if (isDoc) {
+    const qFmt = q.toLocaleString('es-BO', { maximumFractionDigits: 2 });
+    const pcs = Math.round(q * 12);
+    if (it.sale_mode === 'UNIDAD_SUELTA' || !Number.isInteger(q)) {
+      return `${qFmt} (${pcs}u)`;
+    }
+    return qFmt;
+  }
+  return q.toLocaleString('es-BO', { maximumFractionDigits: 2 });
+}
+
 function loadImage(src) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -485,8 +500,8 @@ export async function renderNoteToCanvas(note) {
         ctx.fillText(isBox ? String(it.boxes_count || 0) : '-', tx, midY);
       } else if (col.key === 'qty') {
         ctx.fillStyle = NAVY;
-        ctx.font = '800 13.5px Inter, Segoe UI, Arial, sans-serif';
-        ctx.fillText(String(isBox ? (it.units_per_box || 1) : (it.quantity || 0)), tx, midY);
+        ctx.font = '800 12.5px Inter, Segoe UI, Arial, sans-serif';
+        ctx.fillText(formatItemQtyDisplay(it), tx, midY);
       } else if (col.key === 'unit') {
         ctx.fillStyle = '#475569';
         ctx.font = '700 11.5px Inter, Segoe UI, Arial, sans-serif';

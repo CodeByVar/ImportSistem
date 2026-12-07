@@ -736,6 +736,8 @@ export default function InventoryTable({
                 const rate = Number(p.exchange_rate || 11.5);
                 const rowCapitalUsd = rawStock * netLandedUsd;
                 const policyStr = String(p.customs_policy || '').trim();
+                const isDocProduct = /^DOC/i.test(String(p.unit || '').trim());
+                const unitTag = isDocProduct ? 'DOC' : 'u';
 
                 /* FILA MODO 2: BUSCADOR DE PÓLIZAS */
                 if (activeSubTab === 'POLICIES') {
@@ -791,7 +793,7 @@ export default function InventoryTable({
                       </td>
                       <td className="font-mono text-xs font-bold">
                         <span style={{ color: rawStock > 0 ? '#34d399' : '#94a3b8' }}>
-                          {formatNumber(rawStock)} u.
+                          {formatNumber(rawStock)} {unitTag}{isDocProduct ? '' : '.'}
                         </span>
                         {physicalBoxes > 0 && (
                           <span className="text-slate-400 ml-1">({physicalBoxes} cj)</span>
@@ -885,7 +887,20 @@ export default function InventoryTable({
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <MapPin size={11} /> {p.warehouse || 'CASA CUBANO'}
                         </span>
-                        <span style={{ color: '#94a3b8' }}>• {upb} u/cj</span>
+                        <span style={{ color: '#94a3b8' }}>• {upb} {isDocProduct ? 'DOC/cj' : 'u/cj'}</span>
+                        {isDocProduct && (
+                          <span style={{
+                            padding: '0 6px',
+                            borderRadius: '4px',
+                            background: 'rgba(245, 158, 11, 0.16)',
+                            color: '#f59e0b',
+                            border: '1px solid rgba(245, 158, 11, 0.35)',
+                            fontWeight: 800,
+                            fontSize: '0.67rem'
+                          }}>
+                            DOC (12 u.)
+                          </span>
+                        )}
                         {policyStr && (
                           <button
                             type="button"
@@ -936,7 +951,7 @@ export default function InventoryTable({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', marginBottom: '2px' }}>
                         <span style={{ color: 'var(--text-muted)' }}>Físico:</span>
                         <span style={{ fontWeight: 600, color: '#cbd5e1', fontFamily: 'var(--font-mono)' }}>
-                          {formatNumber(rawStock)} u {physicalBoxes > 0 && <span style={{ color: '#94a3b8' }}>({physicalBoxes} cj)</span>}
+                          {formatNumber(rawStock)} {unitTag} {physicalBoxes > 0 && <span style={{ color: '#94a3b8' }}>({physicalBoxes} cj)</span>}
                         </span>
                       </div>
                       
@@ -947,7 +962,7 @@ export default function InventoryTable({
                           color: isOutOfStock ? '#f43f5e' : isCritical ? '#fbbf24' : '#34d399', 
                           fontFamily: 'var(--font-mono)' 
                         }}>
-                          {formatNumber(availUnits)} u {availBoxes > 0 && <span>({availBoxes} cj)</span>}
+                          {formatNumber(availUnits)} {unitTag} {availBoxes > 0 && <span>({availBoxes} cj)</span>}
                         </span>
                       </div>
 

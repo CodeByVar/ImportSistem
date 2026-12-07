@@ -513,9 +513,9 @@ app.put('/api/products/:id', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) =>
     const nextSku = sku ? sku.trim().toUpperCase() : current.sku;
     const nextName = name ? name.trim() : current.name;
     const nextUpb = units_per_box !== undefined ? Math.max(1, Number(units_per_box || 1)) : Math.max(1, Number(current.units_per_box || 1));
-    const nextStock = current_stock !== undefined ? Math.max(0, Math.round(Number(current_stock || 0))) : Math.max(0, Number(current.current_stock || 0));
+    const nextStock = current_stock !== undefined ? Math.max(0, Math.round(Number(current_stock || 0) * 100) / 100) : Math.max(0, Number(current.current_stock || 0));
     const nextBoxes = Math.floor(nextStock / nextUpb);
-    const nextLoose = nextUpb > 1 ? (nextStock % nextUpb) : 0;
+    const nextLoose = nextUpb > 1 ? Math.round((nextStock % nextUpb) * 100) / 100 : 0;
 
     db.prepare(`
       UPDATE products SET
@@ -3117,6 +3117,42 @@ function shouldItemDeductWarehouseStock(item = {}, noteOrPayload = {}) {
   return true;
 }
 
+// Helpers precisos para cantidades decimales (especialmente productos en DOC / Docenas, ej. 0.5 DOC = 6 unidades)
+function parseExactQty(val) {
+  const n = parseFloat(val);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n * 10000) / 10000;
+}
+
+function resolveSalesItemQty(item) {
+  const mode = item.sale_mode || 'CAJA';
+  if (mode === 'CAJA') {
+    const boxesCount = Math.max(0, parseInt(item.boxes_count || 1, 10));
+    const upb = Math.max(1, parseExactQty(item.units_per_box || 1));
+    return {
+      mode,
+      boxesCount,
+      upb,
+      qtyUnits: Math.round(boxesCount * upb * 10000) / 10000
+    };
+  }
+  if (mode === 'UNIDAD_SUELTA' && item.pieces_count !== undefined && item.pieces_count !== '') {
+    const pieces = parseExactQty(item.pieces_count);
+    return {
+      mode,
+      boxesCount: 0,
+      upb: Math.max(1, parseExactQty(item.units_per_box || 1)),
+      qtyUnits: Math.round((pieces / 12) * 10000) / 10000
+    };
+  }
+  return {
+    mode,
+    boxesCount: 0,
+    upb: Math.max(1, parseExactQty(item.units_per_box || 1)),
+    qtyUnits: parseExactQty(item.quantity || 0)
+  };
+}
+
 app.post('/api/sales-notes', (req, res) => {
   const {
     customer_id,
@@ -3153,20 +3189,18 @@ app.post('/api/sales-notes', (req, res) => {
     for (const item of items) {
       if (!item.product_id) continue;
       if (!shouldItemDeductWarehouseStock(item, req.body)) continue;
-      const mode = item.sale_mode || 'CAJA';
-      const qtyUnits = mode === 'CAJA'
-        ? parseInt(item.boxes_count || 1, 10) * parseInt(item.units_per_box || 1, 10)
-        : parseInt(item.quantity || 1, 10);
-      requestedByProduct.set(item.product_id, (requestedByProduct.get(item.product_id) || 0) + qtyUnits);
+      const { qtyUnits } = resolveSalesItemQty(item);
+      requestedByProduct.set(item.product_id, Math.round(((requestedByProduct.get(item.product_id) || 0) + qtyUnits) * 10000) / 10000);
     }
 
     const shortages = [];
     for (const [prodId, reqQty] of requestedByProduct.entries()) {
-      const prod = db.prepare('SELECT sku, name, current_stock FROM products WHERE id = ?').get(prodId);
+      const prod = db.prepare('SELECT sku, name, unit, current_stock FROM products WHERE id = ?').get(prodId);
       if (prod) {
         const avail = Math.max(0, Number(prod.current_stock || 0));
-        if (reqQty > avail) {
-          shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} u., disponible ${avail} u.`);
+        const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
+        if (reqQty > avail + 0.0001) {
+          shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} ${unitLabel}, disponible ${avail} ${unitLabel}`);
         }
       }
     }
@@ -3245,24 +3279,13 @@ app.post('/api/sales-notes', (req, res) => {
     let totalAmount = 0;
 
     for (const item of items) {
-      const mode = item.sale_mode || 'CAJA';
       const unitPrice = isRestock ? 0 : (parseFloat(item.unit_price) || 0);
-      let qtyUnits = 0;
-      let sub = 0;
+      const { boxesCount, qtyUnits } = resolveSalesItemQty(item);
+      const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
 
-      if (mode === 'CAJA') {
-        const boxes = parseInt(item.boxes_count || 1, 10);
-        const upb = parseInt(item.units_per_box || 1, 10);
-        qtyUnits = boxes * upb;
-        sub = boxes * upb * unitPrice;
-        totalBoxes += boxes;
-      } else {
-        qtyUnits = parseInt(item.quantity || 1, 10);
-        sub = qtyUnits * unitPrice;
-      }
-
-      totalUnits += qtyUnits;
-      totalAmount += sub;
+      totalBoxes += boxesCount;
+      totalUnits = Math.round((totalUnits + qtyUnits) * 10000) / 10000;
+      totalAmount = Math.round((totalAmount + sub) * 100) / 100;
     }
 
     // Calcular abonos iniciales (siempre 0 para Reposición interna o Cotización)
@@ -3347,7 +3370,7 @@ app.post('/api/sales-notes', (req, res) => {
 
     const deductStockStmt = db.prepare(`
       UPDATE products 
-      SET current_stock = MAX(0, current_stock - ?), updated_at = CURRENT_TIMESTAMP
+      SET current_stock = ROUND(MAX(0, current_stock - ?), 4), updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
@@ -3359,22 +3382,9 @@ app.post('/api/sales-notes', (req, res) => {
     `);
 
     for (const item of items) {
-      const mode = item.sale_mode || 'CAJA';
-      const unitPrice = parseFloat(item.unit_price) || 0;
-      let qtyUnits = 0;
-      let sub = 0;
-      let boxesCount = 0;
-      let upb = 1;
-
-      if (mode === 'CAJA') {
-        boxesCount = parseInt(item.boxes_count || 1, 10);
-        upb = parseInt(item.units_per_box || 1, 10);
-        qtyUnits = boxesCount * upb;
-        sub = boxesCount * upb * unitPrice;
-      } else {
-        qtyUnits = parseInt(item.quantity || 1, 10);
-        sub = qtyUnits * unitPrice;
-      }
+      const unitPrice = isRestock ? 0 : (parseFloat(item.unit_price) || 0);
+      const { mode, boxesCount, upb, qtyUnits } = resolveSalesItemQty(item);
+      const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
 
       const resolvedWarehouseSource = isStoreCounter ? 'TIENDA' : (item.warehouse_source || 'ALMACEN');
 
@@ -3744,10 +3754,10 @@ app.put('/api/sales-notes/:id', (req, res) => {
     // 1. Revertir deducción de stock y movimientos antiguos SOLO para ítems que descontaron de ALMACÉN
     if (wasStockDeducted) {
       const oldItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(noteId);
-      const restoreStockStmt = db.prepare('UPDATE products SET current_stock = current_stock + ? WHERE id = ?');
+      const restoreStockStmt = db.prepare('UPDATE products SET current_stock = ROUND(current_stock + ?, 4) WHERE id = ?');
       for (const oi of oldItems) {
         if (oi.product_id && shouldItemDeductWarehouseStock(oi, existingNote)) {
-          restoreStockStmt.run(oi.quantity, oi.product_id);
+          restoreStockStmt.run(Number(oi.quantity || 0), oi.product_id);
         }
       }
       db.prepare('DELETE FROM inventory_movements WHERE reference = ?').run(existingNote.note_code);
@@ -3761,19 +3771,17 @@ app.put('/api/sales-notes/:id', (req, res) => {
       for (const item of items) {
         if (!item.product_id) continue;
         if (!shouldItemDeductWarehouseStock(item, req.body)) continue;
-        const mode = item.sale_mode || 'CAJA';
-        const q = mode === 'CAJA'
-          ? parseInt(item.boxes_count || 1, 10) * parseInt(item.units_per_box || 1, 10)
-          : parseInt(item.quantity || 1, 10);
-        reqMap.set(item.product_id, (reqMap.get(item.product_id) || 0) + q);
+        const { qtyUnits: q } = resolveSalesItemQty(item);
+        reqMap.set(item.product_id, Math.round(((reqMap.get(item.product_id) || 0) + q) * 10000) / 10000);
       }
       const shortages = [];
       for (const [pid, reqQty] of reqMap.entries()) {
-        const prod = db.prepare('SELECT sku, name, current_stock FROM products WHERE id = ?').get(pid);
+        const prod = db.prepare('SELECT sku, name, unit, current_stock FROM products WHERE id = ?').get(pid);
         if (prod) {
           const avail = Math.max(0, Number(prod.current_stock || 0));
-          if (reqQty > avail) {
-            shortages.push(`${prod.sku}: pides ${reqQty} u., disponible ${avail} u.`);
+          const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
+          if (reqQty > avail + 0.0001) {
+            shortages.push(`${prod.sku}: pides ${reqQty} ${unitLabel}, disponible ${avail} ${unitLabel}`);
           }
         }
       }
@@ -3801,7 +3809,7 @@ app.put('/api/sales-notes/:id', (req, res) => {
 
     const deductStockStmt = db.prepare(`
       UPDATE products 
-      SET current_stock = MAX(0, current_stock - ?), updated_at = CURRENT_TIMESTAMP
+      SET current_stock = ROUND(MAX(0, current_stock - ?), 4), updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
@@ -3813,26 +3821,13 @@ app.put('/api/sales-notes/:id', (req, res) => {
     `);
 
     for (const item of items) {
-      const mode = item.sale_mode || 'CAJA';
-      const unitPrice = parseFloat(item.unit_price) || 0;
-      let qtyUnits = 0;
-      let sub = 0;
-      let boxesCount = 0;
-      let upb = 1;
+      const unitPrice = isRestock ? 0 : (parseFloat(item.unit_price) || 0);
+      const { mode, boxesCount, upb, qtyUnits } = resolveSalesItemQty(item);
+      const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
 
-      if (mode === 'CAJA') {
-        boxesCount = parseInt(item.boxes_count || 1, 10);
-        upb = parseInt(item.units_per_box || 1, 10);
-        qtyUnits = boxesCount * upb;
-        sub = boxesCount * upb * unitPrice;
-        totalBoxes += boxesCount;
-      } else {
-        qtyUnits = parseInt(item.quantity || 1, 10);
-        sub = qtyUnits * unitPrice;
-      }
-
-      totalUnits += qtyUnits;
-      totalAmount += sub;
+      totalBoxes += boxesCount;
+      totalUnits = Math.round((totalUnits + qtyUnits) * 10000) / 10000;
+      totalAmount = Math.round((totalAmount + sub) * 100) / 100;
 
       const resolvedEditSource = isEditStoreCounter ? 'TIENDA' : (item.warehouse_source || 'ALMACEN');
 
@@ -4334,7 +4329,7 @@ app.post('/api/sales-notes/:id/deliver', (req, res) => {
     ).get(note.note_code)?.c || 0;
     if ((!note.stock_deducted || note.stock_deducted === 0) && existingOutMovements === 0) {
       const noteItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(noteId);
-      const deductStockStmt = db.prepare('UPDATE products SET current_stock = MAX(0, current_stock - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+      const deductStockStmt = db.prepare('UPDATE products SET current_stock = ROUND(MAX(0, current_stock - ?), 4), updated_at = CURRENT_TIMESTAMP WHERE id = ?');
       const insertMovementStmt = db.prepare(`
         INSERT INTO inventory_movements (
           product_id, type, quantity, unit_price, total_amount, gross_profit,
@@ -4494,7 +4489,7 @@ app.delete('/api/sales-notes/:id', requireRoles('SUPER_ADMIN', 'ADMIN', 'VENTAS'
     // Reponer stock SOLO si el stock fue descontado previamente de Almacén (stock_deducted === 1) y el ítem salió de Almacén
     if (note.stock_deducted === 1) {
       const items = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(req.params.id);
-      const restoreStockStmt = db.prepare('UPDATE products SET current_stock = current_stock + ? WHERE id = ?');
+      const restoreStockStmt = db.prepare('UPDATE products SET current_stock = ROUND(current_stock + ?, 4) WHERE id = ?');
       for (const item of items) {
         if (item.product_id && shouldItemDeductWarehouseStock(item, note)) {
           restoreStockStmt.run(item.quantity, item.product_id);
@@ -4931,7 +4926,7 @@ app.post('/api/daily-orders/save', (req, res) => {
 
             if (existingOut === 0) {
               const noteItems = db.prepare('SELECT * FROM sales_note_items WHERE note_id = ?').all(o.sales_note_id);
-              const deductStmt = db.prepare('UPDATE products SET current_stock = MAX(0, current_stock - ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+              const deductStmt = db.prepare('UPDATE products SET current_stock = ROUND(MAX(0, current_stock - ?), 4), updated_at = CURRENT_TIMESTAMP WHERE id = ?');
               const movStmt = db.prepare(`
                 INSERT INTO inventory_movements (
                   product_id, type, quantity, unit_price, total_amount, gross_profit,

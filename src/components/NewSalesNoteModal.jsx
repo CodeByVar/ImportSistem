@@ -305,6 +305,24 @@ function getLocalDateIso() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+function isDozenUnit(u) {
+  return /^DOC/i.test(String(u || '').trim());
+}
+
+function getRowEffectiveQty(it) {
+  if (!it) return 0;
+  if (it.sale_mode === 'CAJA') {
+    const b = Math.max(0, parseInt(it.boxes_count || 0, 10));
+    const u = Math.max(1, parseFloat(it.units_per_box || 1));
+    return Math.round(b * u * 10000) / 10000;
+  }
+  if (it.sale_mode === 'UNIDAD_SUELTA' && isDozenUnit(it.unit_med)) {
+    const pcs = Math.max(0, parseFloat(it.pieces_count || 0));
+    return Math.round((pcs / 12) * 10000) / 10000;
+  }
+  return Math.round(Math.max(0, parseFloat(it.quantity || 0)) * 10000) / 10000;
+}
+
 export default function NewSalesNoteModal({ 
   isOpen, 
   onClose, 
@@ -417,6 +435,7 @@ export default function NewSalesNoteModal({
             boxes_count: it.boxes_count || 1,
             units_per_box: it.units_per_box || 1,
             quantity: it.quantity || 1,
+            pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
             unit_price: it.unit_price || '',
             price_type: 'caja',
             wholesale_price: 0,
@@ -478,6 +497,7 @@ export default function NewSalesNoteModal({
                     boxes_count: it.boxes_count || 1,
                     units_per_box: it.units_per_box || 1,
                     quantity: it.quantity || 1,
+                    pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
                     unit_price: it.unit_price || '',
                     price_type: 'caja',
                     wholesale_price: 0,
@@ -705,13 +725,18 @@ export default function NewSalesNoteModal({
         }
       }
 
+      const prodIsDozen = isDozenUnit(prod.unit);
+      const safeMode = (!prodIsDozen && it.sale_mode === 'UNIDAD_SUELTA') ? 'UNIDAD' : it.sale_mode;
+
       return {
         ...it,
         product_id: prod.id,
         sku: prod.sku,
         description: prod.name,
         unit_med: prod.unit || 'UNI',
+        sale_mode: safeMode,
         units_per_box: upb,
+        pieces_count: it.pieces_count || 6,
         unit_price: price,
         price_type: priceType,
         wholesale_price: prod.wholesale_price || 0,
@@ -753,7 +778,7 @@ export default function NewSalesNoteModal({
       if (newMode === 'CAJA' && it.box_price > 0) {
         newPrice = it.box_price;
         newPriceType = 'caja';
-      } else if (newMode === 'UNIDAD' && it.wholesale_price > 0) {
+      } else if ((newMode === 'UNIDAD' || newMode === 'UNIDAD_SUELTA') && it.wholesale_price > 0) {
         newPrice = it.wholesale_price;
         newPriceType = 'mayor';
       }
@@ -761,6 +786,7 @@ export default function NewSalesNoteModal({
       return {
         ...it,
         sale_mode: newMode,
+        pieces_count: newMode === 'UNIDAD_SUELTA' ? (it.pieces_count || 6) : it.pieces_count,
         unit_price: newPrice,
         price_type: newPriceType
       };
@@ -859,17 +885,12 @@ export default function NewSalesNoteModal({
   items.forEach(it => {
     const isBox = it.sale_mode === 'CAJA';
     const price = parseFloat(it.unit_price) || 0;
+    const effQty = getRowEffectiveQty(it);
     if (isBox) {
-      const b = parseInt(it.boxes_count || 0, 10);
-      const u = parseInt(it.units_per_box || 1, 10);
-      totalBoxes += b;
-      totalUnits += b * u;
-      totalAmount += b * u * price;
-    } else {
-      const q = parseInt(it.quantity || 0, 10);
-      totalUnits += q;
-      totalAmount += q * price;
+      totalBoxes += Math.max(0, parseInt(it.boxes_count || 0, 10));
     }
+    totalUnits = Math.round((totalUnits + effQty) * 10000) / 10000;
+    totalAmount = Math.round((totalAmount + effQty * price) * 100) / 100;
   });
 
   // Smart Stock Validation: Solo valida stock de Almacén para ítems que salen de ALMACÉN (NO para Venta Rápida en Tienda ni ítems con origen TIENDA)
@@ -884,11 +905,8 @@ export default function NewSalesNoteModal({
     for (const it of items) {
       if (!it.product_id) continue;
       if (String(it.warehouse_source || 'ALMACEN').toUpperCase() === 'TIENDA') continue;
-      const isBox = it.sale_mode === 'CAJA';
-      const qtyUnits = isBox
-        ? parseInt(it.boxes_count || 0, 10) * parseInt(it.units_per_box || 1, 10)
-        : parseInt(it.quantity || 0, 10);
-      requestedMap.set(it.product_id, (requestedMap.get(it.product_id) || 0) + qtyUnits);
+      const qtyUnits = getRowEffectiveQty(it);
+      requestedMap.set(it.product_id, Math.round(((requestedMap.get(it.product_id) || 0) + qtyUnits) * 10000) / 10000);
       if (!metaMap.has(it.product_id)) {
         const prodFromCatalog = products.find(p => p.id === it.product_id);
         const rawStock = liveStockOverrides[it.product_id] !== undefined
@@ -898,6 +916,7 @@ export default function NewSalesNoteModal({
           product_id: it.product_id,
           sku: it.sku,
           description: it.description,
+          unit_med: it.unit_med || prodFromCatalog?.unit || 'UNI',
           available: Math.max(0, rawStock),
           units_per_box: parseInt(it.units_per_box || prodFromCatalog?.units_per_box || 1, 10)
         });
@@ -908,8 +927,8 @@ export default function NewSalesNoteModal({
     const byId = {};
     for (const [pid, reqQty] of requestedMap.entries()) {
       const m = metaMap.get(pid);
-      if (m && reqQty > m.available) {
-        const entry = { ...m, requested: reqQty, missing: reqQty - m.available };
+      if (m && reqQty > m.available + 0.0001) {
+        const entry = { ...m, requested: reqQty, missing: Math.round((reqQty - m.available) * 10000) / 10000 };
         list.push(entry);
         byId[pid] = entry;
       }
@@ -1063,18 +1082,22 @@ export default function NewSalesNoteModal({
               : (destination || custAddress),
         delivery_location_url: (isRestockMode || isQuickStoreSale) ? '' : (deliveryLocationUrl || selectedCustomer.store_location_url || ''),
         notes,
-        items: validItems.map(it => ({
-          product_id: it.product_id,
-          sku: it.sku,
-          description: it.description,
-          unit_med: it.unit_med,
-          sale_mode: it.sale_mode,
-          boxes_count: parseInt(it.boxes_count || 1, 10),
-          units_per_box: parseInt(it.units_per_box || 1, 10),
-          quantity: it.sale_mode === 'CAJA' ? parseInt(it.boxes_count || 1, 10) * parseInt(it.units_per_box || 1, 10) : parseInt(it.quantity || 1, 10),
-          unit_price: isRestockMode ? 0 : (parseFloat(it.unit_price) || 0),
-          warehouse_source: isQuickStoreSale ? 'TIENDA' : (it.warehouse_source || 'ALMACEN')
-        })),
+        items: validItems.map(it => {
+          const effQty = getRowEffectiveQty(it);
+          return {
+            product_id: it.product_id,
+            sku: it.sku,
+            description: it.description,
+            unit_med: it.unit_med,
+            sale_mode: it.sale_mode,
+            boxes_count: it.sale_mode === 'CAJA' ? parseInt(it.boxes_count || 1, 10) : 0,
+            units_per_box: parseFloat(it.units_per_box || 1),
+            quantity: effQty,
+            pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? parseFloat(it.pieces_count || 0) : undefined,
+            unit_price: isRestockMode ? 0 : (parseFloat(it.unit_price) || 0),
+            warehouse_source: isQuickStoreSale ? 'TIENDA' : (it.warehouse_source || 'ALMACEN')
+          };
+        }),
         payments: (isRestockMode || isQuoteMode) ? [] : (() => {
           const list = [];
           newPayments.forEach(p => {
@@ -2019,14 +2042,16 @@ export default function NewSalesNoteModal({
             <div className="flex flex-col gap-3">
               {items.map((it, idx) => {
                 const isBox = it.sale_mode === 'CAJA';
+                const isDozen = isDozenUnit(it.unit_med);
+                const isLoosePieces = isDozen && it.sale_mode === 'UNIDAD_SUELTA';
                 const isRowFromStore = dispatchChannel === 'VENTA_RAPIDA_TIENDA' || String(it.warehouse_source || '').toUpperCase() === 'TIENDA';
-                const rowSubtotal = isBox 
-                  ? (parseInt(it.boxes_count || 0, 10) * parseInt(it.units_per_box || 1, 10) * (parseFloat(it.unit_price) || 0))
-                  : (parseInt(it.quantity || 0, 10) * (parseFloat(it.unit_price) || 0));
+                const effQty = getRowEffectiveQty(it);
+                const rowSubtotal = Math.round(effQty * (parseFloat(it.unit_price) || 0) * 100) / 100;
                 const rowShortage = (!isRestockMode && !isRowFromStore && it.product_id) ? shortageByProductId[it.product_id] : null;
                 const displayStock = it.product_id && liveStockOverrides[it.product_id] !== undefined
                   ? Number(liveStockOverrides[it.product_id])
                   : Number(it.stock_now || 0);
+                const unitShortLabel = isDozen ? 'DOC' : 'u.';
 
                 return (
                   <div 
@@ -2039,9 +2064,14 @@ export default function NewSalesNoteModal({
                   >
                     {/* 1. Producto (Buscador Combobox con ancho amplio para ver SKU y Nombre completo) */}
                     <div className="flex-1 min-w-0 w-full">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
-                          #{idx + 1} Producto ({it.product_id ? (isRowFromStore ? 'Salida de Tienda' : `Stock Almacén: ${Math.max(0, displayStock)} u.`) : 'Código y Nombre'}) *
+                      <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5 flex-wrap">
+                          <span>#{idx + 1} Producto ({it.product_id ? (isRowFromStore ? 'Salida de Tienda' : `Stock Almacén: ${Math.max(0, displayStock)} ${unitShortLabel}`) : 'Código y Nombre'}) *</span>
+                          {isDozen && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-300 text-[10px] font-black">
+                              DOCENA (1 DOC = 12 u. • {it.units_per_box || 1} DOC/cj)
+                            </span>
+                          )}
                         </label>
                         {/* Mobile delete button placed conveniently in top right */}
                         <button 
@@ -2117,7 +2147,7 @@ export default function NewSalesNoteModal({
                     {/* Controles Compactos: Modalidad, Cant. (3 cifras), Precio (4 cifras), Origen y Subtotal */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:items-start gap-2 shrink-0">
                       {/* 2. Modalidad */}
-                      <div className="lg:w-[88px] shrink-0">
+                      <div className="lg:w-[96px] shrink-0">
                         <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
                           Modalidad
                         </label>
@@ -2125,16 +2155,17 @@ export default function NewSalesNoteModal({
                           className="form-select text-xs font-bold h-10 w-full"
                           value={it.sale_mode}
                           onChange={e => handleSaleModeChange(it.id, e.target.value)}
-                          style={{ color: isBox ? '#0284c7' : '#d97706', padding: '6px 8px', lineHeight: '1.3' }}
+                          style={{ color: isBox ? '#0284c7' : isLoosePieces ? '#0f766e' : '#d97706', padding: '6px 6px', lineHeight: '1.3' }}
                         >
                           <option value="CAJA">Caja</option>
-                          <option value="UNIDAD">Unidad</option>
+                          <option value="UNIDAD">{isDozen ? 'Docena' : 'Unidad'}</option>
+                          {isDozen && <option value="UNIDAD_SUELTA">Unid. (÷12)</option>}
                         </select>
                       </div>
 
-                      {/* 3. Cajas & U/Cj (o Cantidad Unidades compacta para max 3 cifras) */}
+                      {/* 3. Cajas & U/Cj (o Docenas decimales / Unidades sueltas ÷12 para DOC) */}
                       {isBox ? (
-                        <div className="col-span-1 lg:w-[112px] grid grid-cols-2 gap-1 shrink-0">
+                        <div className="col-span-1 lg:w-[116px] grid grid-cols-2 gap-1 shrink-0">
                           <div>
                             <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1 text-center">
                               Cajas
@@ -2152,7 +2183,7 @@ export default function NewSalesNoteModal({
                           </div>
                           <div>
                             <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1 text-center">
-                              U/Cj
+                              {isDozen ? 'DOC/Cj' : 'U/Cj'}
                             </label>
                             <input 
                               type="number" 
@@ -2166,14 +2197,40 @@ export default function NewSalesNoteModal({
                             />
                           </div>
                         </div>
-                      ) : (
-                        <div className="col-span-1 lg:w-[76px] shrink-0">
-                          <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1 text-center" title="Cantidad de Unidades">
-                            Cant. Unid.
+                      ) : isLoosePieces ? (
+                        <div className="col-span-1 lg:w-[116px] shrink-0">
+                          <label className="text-[11px] font-bold text-teal-700 dark:text-teal-300 block mb-1 text-center" title="Unidades sueltas (12 u. = 1 DOC)">
+                            Unid. (pzas)
                           </label>
                           <input 
                             type="number" 
                             min="1"
+                            step="1"
+                            max="9999"
+                            className="form-input text-xs font-black text-center h-10 w-full font-mono border-teal-400 dark:border-teal-500"
+                            style={{ padding: '6px 4px', lineHeight: '1.3' }}
+                            value={it.pieces_count ?? 6}
+                            onChange={e => {
+                              const pcs = e.target.value;
+                              const eqDoc = Math.round(((parseFloat(pcs) || 0) / 12) * 10000) / 10000;
+                              handleUpdateItem(it.id, { pieces_count: pcs, quantity: eqDoc });
+                            }}
+                            required
+                          />
+                          <div className="text-[10px] font-extrabold text-teal-700 dark:text-teal-300 text-center mt-1 leading-tight">
+                            = {effQty.toLocaleString('es-BO', { maximumFractionDigits: 2 })} DOC
+                            {Number(it.pieces_count) === 6 ? ' (½ doc)' : Number(it.pieces_count) === 3 ? ' (¼ doc)' : ''}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="col-span-1 lg:w-[104px] shrink-0">
+                          <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1 text-center" title={isDozen ? 'Cantidad en Docenas (admite 0.5 = media docena)' : 'Cantidad de Unidades'}>
+                            {isDozen ? 'Cant. DOC' : 'Cant. Unid.'}
+                          </label>
+                          <input 
+                            type="number" 
+                            min={isDozen ? '0.25' : '1'}
+                            step={isDozen ? '0.25' : '1'}
                             max="999"
                             className="form-input text-xs font-black text-center h-10 w-full font-mono"
                             style={{ padding: '6px 4px', lineHeight: '1.3' }}
@@ -2181,6 +2238,29 @@ export default function NewSalesNoteModal({
                             onChange={e => handleUpdateItem(it.id, 'quantity', e.target.value)}
                             required
                           />
+                          {isDozen && (
+                            <div className="flex items-center justify-center gap-1 mt-1">
+                              {[
+                                { v: 0.25, lbl: '¼' },
+                                { v: 0.5, lbl: '½' },
+                                { v: 1, lbl: '1' }
+                              ].map(chip => (
+                                <button
+                                  key={chip.v}
+                                  type="button"
+                                  onClick={() => handleUpdateItem(it.id, 'quantity', chip.v)}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-black cursor-pointer border ${
+                                    Number(it.quantity) === chip.v
+                                      ? 'bg-amber-500 text-white border-amber-600'
+                                      : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40'
+                                  }`}
+                                  title={`${chip.v} DOC (${Math.round(chip.v * 12)} unidades)`}
+                                >
+                                  {chip.lbl}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -2189,7 +2269,7 @@ export default function NewSalesNoteModal({
                       <div className="col-span-2 sm:col-span-1 lg:w-[132px] shrink-0">
                         <div className="flex justify-between items-center mb-1">
                           <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                            Precio (Bs)
+                            {isDozen ? 'Bs / DOC' : 'Precio (Bs)'}
                           </label>
                           {it.price_type && (
                             <span className="text-[10px] font-extrabold text-cyan-600 dark:text-cyan-400">
@@ -2286,7 +2366,7 @@ export default function NewSalesNoteModal({
                                 Cantidad
                               </label>
                               <div className="text-sm font-black text-indigo-600 dark:text-indigo-400 font-mono leading-10">
-                                {isBox ? `${parseInt(it.boxes_count || 0, 10)} cj` : `${parseInt(it.quantity || 0, 10)} u.`}
+                                {isBox ? `${parseInt(it.boxes_count || 0, 10)} cj` : `${effQty} ${unitShortLabel}`}
                               </div>
                             </>
                           ) : (

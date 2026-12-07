@@ -209,7 +209,17 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         if (!colMap.unitsPerBox && (rHeader.includes('POR CAJA') || rHeader.includes('U/CAJA') || rHeader.includes('U/CJ') || rHeader.includes('UNID X CAJA') || combinedHeader.includes('Q. POR CAJA'))) colMap.unitsPerBox = colLetter;
         if (!colMap.looseUnits && rHeader.includes('SOBRANTE')) colMap.looseUnits = colLetter;
         if (!colMap.totalUnits && (rHeader.includes('SUELTA POR UNIDAD') || rHeader.includes('TOTAL UNID'))) colMap.totalUnits = colLetter;
-        if (!colMap.unit && (rHeader.includes('UN/ MED') || rHeader.includes('UN/MED') || rHeader.includes('UNIDAD') || rHeader === 'UNID' || rHeader === 'U.M.')) colMap.unit = colLetter;
+        if (!colMap.unit && (
+          rHeader.includes('UN/ MED') ||
+          rHeader.includes('UN/MED') ||
+          rHeader.includes('UN. MED') ||
+          rHeader.includes('UNI/MED') ||
+          rHeader === 'U/M' ||
+          rHeader === 'U.M.' ||
+          rHeader === 'UNID' ||
+          rHeader === 'MEDIDA' ||
+          (rHeader.includes('UNIDAD') && !rHeader.includes('SALIDA') && !rHeader.includes('SUELTA') && !rHeader.includes('TOTAL') && !rHeader.includes('POR UNIDAD') && !rHeader.includes('POR CAJA'))
+        )) colMap.unit = colLetter;
         if (!colMap.costFob && (rHeader === 'COSTO' || rHeader.includes('COSTO FOB') || rHeader.includes('FOB'))) colMap.costFob = colLetter;
         if (!colMap.percent && (rHeader === '%' || rHeader.includes('ARANCEL') || rHeader.includes('DESCUENTO'))) colMap.percent = colLetter;
         if (!colMap.priceMayor && (rHeader.includes('MAYOR') || (r1.includes('PRECIOS') && !colMap.priceMayor))) colMap.priceMayor = colLetter;
@@ -249,7 +259,14 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         }
 
         const category = inferCategory(name, sheetName);
-        const unit = String(getCellVal('unit')).trim() || 'UNI';
+        const rawUnitVal = String(getCellVal('unit')).trim().toUpperCase();
+        const isNumericUnitGarbage = /^\d+([.,]\d+)?$/.test(rawUnitVal);
+        let unit = (!rawUnitVal || isNumericUnitGarbage) ? 'UNI' : rawUnitVal;
+        if (unit.startsWith('DOC')) unit = 'DOC';
+        else if (unit === 'UNID' || unit === 'UND' || unit === 'UNIDADES' || unit === 'UNIDAD') unit = 'UNI';
+        else if (unit === 'PZA' || unit === 'PZAS' || unit === 'PIEZA' || unit === 'PIEZAS') unit = 'PZA';
+        else if (unit === 'JGO' || unit === 'JUEGO' || unit === 'JUEGOS') unit = 'JGO';
+        else if (unit === 'PAR' || unit === 'PARES') unit = 'PAR';
         const costFob = parseSpanishNumber(getCellVal('costFob'));
         const percentVal = parseSpanishNumber(getCellVal('percent'));
         
@@ -276,11 +293,12 @@ export function migrateFromWorkbook(wb, filename = 'GoogleDrive_Workbook.xlsx', 
         const hasExplicitStockCol = Boolean(colMap.stockActual) && rawStockCell !== '' && rawStockCell !== null && rawStockCell !== undefined;
         const fallbackUnits = parseSpanishNumber(getCellVal('totalUnits')) || totalReceived;
         const rawStock = hasExplicitStockCol ? parseSpanishNumber(rawStockCell) : fallbackUnits;
-        const currentStock = Math.max(0, Math.round(rawStock));
+        // Preservar decimales en stock (especialmente para productos en DOC: ej. 23.5 docenas = 23 doc + 6 u.)
+        const currentStock = Math.max(0, Math.round(rawStock * 100) / 100);
 
         // Cajas disponibles actuales = STOCK ACTUAL / Q. POR CAJA (igual que la columna AK "CANTIDAD TOTAL DE CAJAS")
         const finalBoxesCount = unitsPerBox > 0 ? Math.floor(currentStock / unitsPerBox) : 0;
-        const looseUnits = unitsPerBox > 1 ? (currentStock % unitsPerBox) : 0;
+        const looseUnits = unitsPerBox > 1 ? Math.round((currentStock % unitsPerBox) * 100) / 100 : 0;
         const weeklySales = Math.max(0, Math.round(parseSpanishNumber(getCellVal('weeklySales'))));
         const reservedStock = Math.max(0, Math.round(parseSpanishNumber(getCellVal('reserved'))));
 
