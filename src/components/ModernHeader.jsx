@@ -30,6 +30,7 @@ import {
   Clock
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
+import { smartSearchProducts } from '../utils/productSearch';
 
 const AVATAR_COLORS = [
   '#FF8C00', // Brand Orange
@@ -352,13 +353,9 @@ export default function ModernHeader({
   }, [searchQuery, systemModules]);
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return products.slice(0, 5);
-    return products.filter(p =>
-      (p.sku || '').toLowerCase().includes(q) ||
-      (p.name || '').toLowerCase().includes(q) ||
-      (p.category || '').toLowerCase().includes(q)
-    ).slice(0, 8);
+    return smartSearchProducts(products, q).slice(0, 10);
   }, [searchQuery, products]);
 
   const filteredNotes = useMemo(() => {

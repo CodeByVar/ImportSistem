@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { smartSearchProducts } from '../utils/productSearch';
 import { 
   X, 
   Ship, 
@@ -601,15 +602,10 @@ export default function ContainerPrelistaModal({
     }
   };
 
-  // Filter items
-  const filteredItems = items.filter(it => {
-    const q = searchTerm.toLowerCase();
-    return (
-      it.product_code?.toLowerCase().includes(q) ||
-      it.product_name?.toLowerCase().includes(q) ||
-      it.notes?.toLowerCase().includes(q)
-    );
-  });
+  // Filter items (Código primero, luego detalle y abreviaturas)
+  const filteredItems = searchTerm.trim()
+    ? smartSearchProducts(items, searchTerm, { skuField: 'product_code', nameField: 'product_name' })
+    : items;
 
   const currBadge = getStatusBadge(currentStatus);
   const StatusIcon = currBadge.icon;

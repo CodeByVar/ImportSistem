@@ -19,6 +19,7 @@ import {
   X
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
+import { smartSearchProducts } from '../utils/productSearch';
 import PriceAdjustmentModal from './PriceAdjustmentModal';
 
 export default function InventoryTable({ 
@@ -104,17 +105,9 @@ export default function InventoryTable({
     };
   }, [products]);
 
-  // Filter products
+  // Filter products (Buscador inteligente: prioriza Código SKU primero, luego nombre y abreviaturas)
   const filteredProducts = useMemo(() => {
-    const s = searchTerm.trim().toLowerCase();
-    const words = s ? s.split(/\s+/) : [];
-
-    return products.filter(p => {
-      const matchesSearch = words.length === 0 || words.every(w => {
-        const full = `${p.sku || ''} ${p.name || ''} ${p.brand || ''} ${p.warehouse || ''} ${p.customs_policy || ''} ${p.entry_year || ''}`.toLowerCase();
-        return full.includes(w);
-      });
-
+    const preFiltered = products.filter(p => {
       const matchesBrand = selectedBrand === 'Todas' || p.brand === selectedBrand;
       const matchesCategory = selectedCategory === 'Todas' || p.category === selectedCategory;
 
@@ -140,8 +133,11 @@ export default function InventoryTable({
         matchesStock = curStock > 0;
       }
 
-      return matchesSearch && matchesBrand && matchesCategory && matchesPolicySelect && matchesPolicyStatus && matchesStock && matchesRoleFilter;
+      return matchesBrand && matchesCategory && matchesPolicySelect && matchesPolicyStatus && matchesStock && matchesRoleFilter;
     });
+
+    const term = searchTerm.trim();
+    return term ? smartSearchProducts(preFiltered, term) : preFiltered;
   }, [products, searchTerm, selectedBrand, selectedCategory, selectedPolicy, policyStatusFilter, activeSubTab, stockStatusFilter, isAlmacen]);
 
   // Resumen financiero confidencial para la pestaña 3 (Costos FOB & Capital en $us)

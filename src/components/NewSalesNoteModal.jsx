@@ -22,6 +22,7 @@ import {
   Store,
   FileText
 } from 'lucide-react';
+import { smartSearchProducts } from '../utils/productSearch';
 
 // Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock libre > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
 function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, ownCommittedMap = {}, existingInNoteMap = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
@@ -77,17 +78,8 @@ function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct
   const getLiveStock = (p) => getProductStockInfo(p).available;
 
   const { filteredProducts, hiddenOutOfStockCount } = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    const words = term ? term.split(/\s+/) : [];
-
-    const matched = products.filter(p => {
-      if (words.length === 0) return true;
-      const matchSku = p.sku ? p.sku.toLowerCase() : '';
-      const matchName = p.name ? p.name.toLowerCase() : '';
-      const matchBrand = p.brand ? p.brand.toLowerCase() : '';
-      const full = `${matchSku} ${matchName} ${matchBrand}`;
-      return words.every(w => full.includes(w));
-    });
+    const term = searchTerm.trim();
+    const matched = term ? smartSearchProducts(products, term) : products;
 
     const inStockMatches = matched.filter(p => getLiveStock(p) > 0);
     const outCount = matched.length - inStockMatches.length;

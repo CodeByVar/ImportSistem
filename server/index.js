@@ -475,7 +475,25 @@ app.get('/api/products', (req, res) => {
       query += ` AND p.current_stock > p.min_stock`;
     }
 
-    query += ` ORDER BY p.name ASC`;
+    if (search) {
+      const cleanSearch = String(search).trim();
+      query += `
+        ORDER BY
+          CASE
+            WHEN UPPER(p.sku) = UPPER(?) THEN 0
+            WHEN UPPER(p.sku) LIKE UPPER(?) THEN 1
+            WHEN UPPER(p.sku) LIKE UPPER(?) THEN 2
+            WHEN UPPER(p.name) LIKE UPPER(?) THEN 3
+            ELSE 4
+          END ASC,
+          LENGTH(p.sku) ASC,
+          p.sku ASC,
+          p.name ASC
+      `;
+      params.push(cleanSearch, `${cleanSearch}%`, `%${cleanSearch}%`, `${cleanSearch}%`);
+    } else {
+      query += ` ORDER BY p.name ASC`;
+    }
 
     const products = db.prepare(query).all(...params);
     const safeProducts = products.map(p => sanitizeProductForRole(p, req.user?.role));
