@@ -20,9 +20,11 @@ import {
   Save,
   RefreshCw,
   Store,
-  FileText
+  FileText,
+  Layers
 } from 'lucide-react';
 import { smartSearchProducts } from '../utils/productSearch';
+import MultiProductPickerModal from './MultiProductPickerModal';
 
 // Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock libre > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
 function ProductSearchCombobox({ products, item, onSelectProduct, onClearProduct, liveStockOverrides = {}, ownCommittedMap = {}, existingInNoteMap = {}, isStoreOrigin = false, shouldAutoFocus = false, onAutoFocusDone }) {
@@ -478,6 +480,7 @@ export default function NewSalesNoteModal({
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState('');
   const [concurrentConflict, setConcurrentConflict] = useState(null);
   const [mergeFeedback, setMergeFeedback] = useState('');
+  const [isMultiPickerOpen, setIsMultiPickerOpen] = useState(false);
   const [focusRowId, setFocusRowId] = useState(null);
   const qtyInputRefs = useRef({});
   const priceInputRefs = useRef({});
@@ -488,6 +491,7 @@ export default function NewSalesNoteModal({
       setLiveStockOverrides({});
       setQuickStockRowId(null);
       setQuickStockBoxes('1');
+      setIsMultiPickerOpen(false);
       if (noteToEdit) {
         const editingRestock = noteToEdit.note_type === 'REPOSICION_TIENDA';
         const editingQuote = noteToEdit.note_type === 'COTIZACION' || noteToEdit.status === 'COTIZACION';
@@ -810,6 +814,46 @@ export default function NewSalesNoteModal({
       }
     ]);
     setFocusRowId(newRowId);
+  };
+
+  // Cargar múltiples productos seleccionados de golpe desde el selector múltiple
+  const handleAddMultipleProducts = (selectedBatch = []) => {
+    if (!Array.isArray(selectedBatch) || selectedBatch.length === 0) return;
+    const isStoreQuick = dispatchChannel === 'VENTA_RAPIDA_TIENDA';
+    const baseTs = Date.now();
+    const newRows = selectedBatch.map((entry, idx) => {
+      const prod = entry.product;
+      const upb = prod.units_per_box || 1;
+      const prodIsDozen = isDozenUnit(prod.unit);
+      const safeMode = (!prodIsDozen && entry.sale_mode === 'UNIDAD_SUELTA') ? 'UNIDAD' : entry.sale_mode;
+      return {
+        id: baseTs + idx + Math.random(),
+        product_id: prod.id,
+        sku: prod.sku,
+        description: prod.name,
+        unit_med: prod.unit || 'UNI',
+        sale_mode: safeMode,
+        boxes_count: safeMode === 'CAJA' ? Math.max(1, parseInt(entry.boxes_count || 1, 10)) : 1,
+        units_per_box: upb,
+        quantity: safeMode === 'CAJA' ? Math.max(1, parseInt(entry.boxes_count || 1, 10)) * upb : (entry.quantity || 1),
+        pieces_count: safeMode === 'UNIDAD_SUELTA' ? (entry.pieces_count || 6) : 6,
+        unit_price: isRestockMode ? 0 : (entry.unit_price ?? ''),
+        price_type: entry.price_type || 'caja',
+        wholesale_price: prod.wholesale_price || 0,
+        box_price: prod.box_price || 0,
+        special_price: prod.special_price || 0,
+        sale_price: prod.sale_price || 0,
+        warehouse_source: isStoreQuick ? 'TIENDA' : 'ALMACEN',
+        stock_now: prod.current_stock || 0
+      };
+    });
+
+    setItems(prev => {
+      const hasOnlyBlankRow =
+        prev.length === 1 && !prev[0].product_id && !String(prev[0].sku || '').trim() && !String(prev[0].description || '').trim();
+      return hasOnlyBlankRow ? newRows : [...prev, ...newRows];
+    });
+    setMergeFeedback(`Se cargaron ${newRows.length} producto${newRows.length === 1 ? '' : 's'} de golpe a la lista.`);
   };
 
   // Remove Item row
@@ -2422,14 +2466,25 @@ export default function NewSalesNoteModal({
                       2. Productos ({items.length})
                     </span>
                   </div>
-                  <button 
-                    type="button" 
-                    onClick={handleAddItem}
-                    className="py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
-                  >
-                    <Plus size={14} />
-                    <span>Agregar Producto</span>
-                  </button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setIsMultiPickerOpen(true)}
+                      className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-[#FF8C00] to-[#ea580c] hover:from-[#ff9d1a] hover:to-[#f97316] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+                      title="Buscar una vez y marcar varios productos / medidas de golpe (ej. brochas 1, 2, 3, 4, 5)"
+                    >
+                      <Layers size={14} />
+                      <span>Agregar Varios</span>
+                    </button>
+                    <button 
+                      type="button" 
+                      onClick={handleAddItem}
+                      className="py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+                    >
+                      <Plus size={14} />
+                      <span>Agregar Producto</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Aviso claro de protección de Stock de Almacén cuando la salida es de Tienda */}
@@ -2931,15 +2986,26 @@ export default function NewSalesNoteModal({
 
             {/* Botón Inferior Rápido: Agregar Producto sin tener que subir + Atajo Enter */}
             <div className="mt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleAddItem}
-                className="w-full sm:w-auto py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
-                title="Agregar una nueva fila y saltar directo al código del siguiente producto"
-              >
-                <Plus size={16} />
-                <span>Agregar Otro Producto</span>
-              </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMultiPickerOpen(true)}
+                  className="w-full sm:w-auto py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#FF8C00] to-[#ea580c] hover:from-[#ff9d1a] hover:to-[#f97316] active:scale-[0.99] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                  title="Marcar varias medidas o productos a la vez y cargarlos todos de golpe"
+                >
+                  <Layers size={16} />
+                  <span>Agregar Varios de Golpe</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddItem}
+                  className="w-full sm:w-auto py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                  title="Agregar una nueva fila y saltar directo al código del siguiente producto"
+                >
+                  <Plus size={16} />
+                  <span>Agregar Otro Producto</span>
+                </button>
+              </div>
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 text-center sm:text-right">
                 Atajo rápido: presiona <strong className="text-slate-700 dark:text-slate-200">Enter</strong> en {isRestockMode ? 'Cantidad' : 'Precio'} para agregar el siguiente producto automáticamente.
               </span>
@@ -3678,6 +3744,20 @@ export default function NewSalesNoteModal({
         </form>
         )}
       </div>
+
+      {/* Modal de Selección Múltiple (Carrito Rápido para cargar varias medidas/productos de golpe) */}
+      <MultiProductPickerModal
+        isOpen={isMultiPickerOpen}
+        onClose={() => setIsMultiPickerOpen(false)}
+        onConfirm={handleAddMultipleProducts}
+        products={products}
+        existingProductIds={new Set(items.map(it => it.product_id).filter(Boolean))}
+        liveStockOverrides={liveStockOverrides}
+        ownCommittedMap={ownCommittedMap}
+        isStoreOrigin={dispatchChannel === 'VENTA_RAPIDA_TIENDA'}
+        isRestockMode={isRestockMode}
+        defaultSaleMode={dispatchChannel === 'VENTA_RAPIDA_TIENDA' ? 'UNIDAD' : 'CAJA'}
+      />
     </div>,
     document.body
   );
