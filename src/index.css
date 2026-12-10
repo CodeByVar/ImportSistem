@@ -1179,7 +1179,11 @@ h1, h2, h3, h4, .font-heading {
   box-shadow: 0 10px 28px rgba(11, 34, 65, 0.2);
 }
 
-/* Garantizar texto blanco puro en cabeceras oscuras/de color incluso sobre [data-theme='light'] h2/h3 */
+/* Garantizar texto blanco puro en cabeceras oscuras/de color incluso sobre [data-theme='light'] h1/h2/h3/h4 */
+[data-theme='light'] h1.text-white,
+[data-theme='light'] h2.text-white,
+[data-theme='light'] h3.text-white,
+[data-theme='light'] h4.text-white,
 [data-theme='light'] .dash-hero-banner h1,
 [data-theme='light'] .dash-hero-banner h2,
 [data-theme='light'] .dash-hero-banner h3,
