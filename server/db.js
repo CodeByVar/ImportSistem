@@ -447,6 +447,23 @@ export function initDatabase() {
   addSnCol('deleted_by', 'TEXT'); // Usuario que movió la nota a Papelera
   addSnCol('delete_reason', 'TEXT'); // Motivo opcional de envío a Papelera
 
+  // Auto-reparación: si alguna fila en daily_dispatch_orders quedó marcada como ENTREGADO por un abono previo
+  // sin que Almacén haya confirmado entrega ni descontado stock, restaurarla a EN PREPARACIÓN.
+  try {
+    db.exec(`
+      UPDATE daily_dispatch_orders
+      SET status = 'EN PREPARACIÓN', updated_at = CURRENT_TIMESTAMP
+      WHERE sales_note_id IS NOT NULL
+        AND status = 'ENTREGADO'
+        AND sales_note_id IN (
+          SELECT id FROM sales_notes
+          WHERE COALESCE(delivery_status, 'PENDIENTE') != 'ENTREGADO'
+            AND COALESCE(stock_deducted, 0) = 0
+            AND COALESCE(status, '') != 'RECIBIDO'
+        )
+    `);
+  } catch (e) {}
+
   // Migrate sales_note_payments for exact payment_time (hora exacta del pago en Bolivia)
   const snpCols = db.prepare("PRAGMA table_info(sales_note_payments)").all().map(c => c.name);
   if (!snpCols.includes('payment_time')) {

@@ -3784,13 +3784,12 @@ app.post('/api/sales-notes/:id/payments', (req, res) => {
 
     db.prepare(`
       UPDATE sales_notes 
-      SET paid_amount = ?, balance_amount = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+      SET paid_amount = ?, balance_amount = ?, status = ?, updated_at = ?
       WHERE id = ?
-    `).run(paymentsTotal, newBalance, newStatus, req.params.id);
+    `).run(paymentsTotal, newBalance, newStatus, new Date().toISOString(), req.params.id);
 
-    if (newStatus === 'PAGADO') {
-      db.prepare("UPDATE daily_dispatch_orders SET status = 'ENTREGADO', updated_at = CURRENT_TIMESTAMP WHERE sales_note_id = ?").run(req.params.id);
-    }
+    // IMPORTANTE: Registrar un abono o pago total actualiza SOLO el estado financiero (PAGADO/PENDIENTE).
+    // NUNCA marca automáticamente la entrega física como ENTREGADO; eso corresponde únicamente al botón "Entregar" de Almacén.
 
     logSecurityEvent(db, {
       action: 'PAYMENT_ADDED',
@@ -5350,7 +5349,7 @@ app.patch('/api/daily-orders/:id/fields', (req, res) => {
         linkedNote.stock_deducted === 1 ||
         linkedNote.status === 'RECIBIDO'
       )
-    ) || (Boolean(existing.sales_note_id) && existing.status === 'ENTREGADO');
+    );
 
     // Si ya está entregado con nota vinculada, jamás permitir cambiar el estado
     let nextStatus = existing.status;

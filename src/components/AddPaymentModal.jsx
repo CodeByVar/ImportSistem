@@ -349,6 +349,10 @@ export default function AddPaymentModal({
             </div>
           )}
 
+          <div className="mb-3 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-500/35 text-[11px] font-bold text-sky-900 dark:text-sky-200">
+            Este registro solo guarda el pago / abono en cuenta. El estado de entrega física en Almacén permanece intacto hasta confirmar con el botón &quot;Entregar&quot;.
+          </div>
+
           <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
             <button 
               type="button" 

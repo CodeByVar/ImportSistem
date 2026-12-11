@@ -513,12 +513,11 @@ export default function DailyOrdersSection({
   const pendingLiveRefreshRef = useRef(false);
   const [autoSyncedPulse, setAutoSyncedPulse] = useState(false);
 
-  // Candado estricto: determina si una fila vinculada a nota ya fue entregada y NO puede cambiar de estado
+  // Candado estricto: una fila vinculada a nota solo está ENTREGADA cuando Almacén/Tienda confirmó entrega física (no por abonos/pagos)
   const isRowDeliveredLocked = useCallback((row) => Boolean(
     row &&
     row.sales_note_id &&
     (
-      row.status === 'ENTREGADO' ||
       row.note_delivery_status === 'ENTREGADO' ||
       Number(row.note_stock_deducted) === 1 ||
       row.note_status === 'RECIBIDO'
@@ -1492,7 +1491,9 @@ export default function DailyOrdersSection({
             ) : (
               visibleRowsWithIndex.map(({ row, realIndex: index, meta }, displayIdx) => {
                 const isLockedDelivered = isRowDeliveredLocked(row);
-                const isRowDelivered = isLockedDelivered || row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
+                const isRowDelivered = row.sales_note_id
+                  ? isLockedDelivered
+                  : (row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO');
                 return (
                   <tr key={index} className={isRowDelivered ? 'daily-row-delivered' : ''}>
                     {/* N° */}
@@ -2034,7 +2035,9 @@ export default function DailyOrdersSection({
             const isRestockRow = meta.isRestock;
             const acc = isRestockRow ? null : getAccountStatus(row);
             const isLockedDelivered = isRowDeliveredLocked(row);
-            const isDelivered = isLockedDelivered || row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO';
+            const isDelivered = row.sales_note_id
+              ? isLockedDelivered
+              : (row.status === 'ENTREGADO' || row.note_status === 'RECIBIDO');
             const cleanCustomer = (row.activity_or_customer || '').replace(/\s*\([A-Za-z0-9_-]+\)\s*$/, '') || 'Cliente';
             const hasBalance = !isRestockRow && Number(row.note_balance ?? 0) > 0 && row.note_status !== 'ANULADO';
 
