@@ -31,6 +31,7 @@ export default function CustomersModal({
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [customerStatement, setCustomerStatement] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingNoteKey, setLoadingNoteKey] = useState('');
 
   // New customer form toggle
   const [isAddingCustomer, setIsAddingCustomer] = useState(false);
@@ -120,6 +121,8 @@ export default function CustomersModal({
   };
 
   const handleInspectNote = async (noteId, mode = 'print') => {
+    const key = `${mode}-${noteId}`;
+    setLoadingNoteKey(key);
     try {
       const res = await fetch(`/api/sales-notes/${noteId}`).then(r => r.json());
       if (res.success && res.data) {
@@ -128,9 +131,14 @@ export default function CustomersModal({
         } else if (onOpenPrintNote) {
           onOpenPrintNote(res.data);
         }
+      } else {
+        alert(res.error || 'No se pudo cargar el detalle de esta nota.');
       }
     } catch (err) {
       console.error('Error al cargar la nota:', err);
+      alert('Error de conexión al cargar la nota.');
+    } finally {
+      setLoadingNoteKey('');
     }
   };
 
@@ -310,6 +318,7 @@ export default function CustomersModal({
                       <div className="mt-2 flex justify-between items-center text-xs">
                         <span className="text-slate-500 dark:text-slate-400 font-semibold">
                           {c.total_notes || 0} notas
+                          {Number(c.total_quotes || 0) > 0 ? ` • ${c.total_quotes} cotiz.` : ''}
                         </span>
                         {hasDebt ? (
                           <span className="text-rose-600 dark:text-rose-400 font-black font-mono">
@@ -436,17 +445,34 @@ export default function CustomersModal({
                           >
                             <div className="space-y-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono text-xs font-black text-cyan-600 dark:text-cyan-400">
+                                <button
+                                  type="button"
+                                  onClick={() => handleInspectNote(n.id, 'print')}
+                                  className="font-mono text-xs font-black text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer bg-transparent border-0 p-0"
+                                  title="Toca para ver el comprobante completo"
+                                >
                                   {n.note_code}
-                                </span>
+                                </button>
                                 <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
                                   Fecha: {n.date}
                                 </span>
+                                {n.delivery_date && n.delivery_date !== n.date && (
+                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300">
+                                    Entrega: {n.delivery_date}
+                                  </span>
+                                )}
+                                {Number(n.items_count || 0) > 0 && (
+                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                    • {n.items_count} prod.
+                                  </span>
+                                )}
                                 <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
                                   n.status === 'PAGADO'
                                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
                                     : n.status === 'ANULADO'
                                     ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
+                                    : n.status === 'COTIZACION' || n.note_type === 'COTIZACION'
+                                    ? 'bg-teal-100 text-teal-800 dark:bg-teal-500/20 dark:text-teal-300'
                                     : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                                 }`}>
                                   {n.status}
@@ -477,23 +503,25 @@ export default function CustomersModal({
                               {n.status !== 'ANULADO' && onOpenEditNote && (
                                 <button
                                   type="button"
+                                  disabled={loadingNoteKey === `edit-${n.id}`}
                                   onClick={() => handleInspectNote(n.id, 'edit')}
-                                  className="py-1.5 px-2.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 border border-cyan-200 dark:border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  className="py-1.5 px-2.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 border border-cyan-200 dark:border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
                                   title="Editar productos o precios de esta nota"
                                 >
                                   <Pencil size={13} />
-                                  <span>Editar</span>
+                                  <span>{loadingNoteKey === `edit-${n.id}` ? 'Abriendo...' : 'Editar'}</span>
                                 </button>
                               )}
 
                               <button
                                 type="button"
+                                disabled={loadingNoteKey === `print-${n.id}`}
                                 onClick={() => handleInspectNote(n.id, 'print')}
-                                className="py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                title="Ver / Imprimir comprobante"
+                                className="py-1.5 px-3 rounded-lg bg-[#0B2241] hover:bg-[#153663] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                                title="Ver / Imprimir comprobante, imagen PNG, PDF o enviar a WhatsApp"
                               >
                                 <Printer size={13} />
-                                <span>Ver</span>
+                                <span>{loadingNoteKey === `print-${n.id}` ? 'Cargando...' : 'Ver Nota'}</span>
                               </button>
                             </div>
                           </div>

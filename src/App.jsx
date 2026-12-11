@@ -81,6 +81,7 @@ export default function App() {
   const [isAddPaymentModalOpen, setIsAddPaymentModalOpen] = useState(false);
   const [addPaymentNoteData, setAddPaymentNoteData] = useState(null);
   const [editNoteData, setEditNoteData] = useState(null);
+  const [newNoteInitialCustomer, setNewNoteInitialCustomer] = useState(null);
   const [notesRefreshTrigger, setNotesRefreshTrigger] = useState(0);
 
   // Authentication & Session State (requires signed JWT token)
@@ -600,10 +601,12 @@ export default function App() {
           setIsNewNoteModalOpen(false);
           setEditNoteData(null);
           setNewNoteInitialType('VENTA');
+          setNewNoteInitialCustomer(null);
           setNewNoteDefaultDate('');
         }}
         noteToEdit={editNoteData}
         initialNoteType={newNoteInitialType}
+        initialCustomer={newNoteInitialCustomer}
         defaultDate={newNoteDefaultDate}
         onOpenExistingNote={async (existingId) => {
           try {
@@ -655,6 +658,9 @@ export default function App() {
         onClose={() => setIsCustomersModalOpen(false)}
         onSelectCustomerForNewNote={(customer) => {
           setEditNoteData(null);
+          setNewNoteInitialType('VENTA');
+          setNewNoteInitialCustomer(customer || null);
+          setNewNoteDefaultDate('');
           setIsNewNoteModalOpen(true);
         }}
         onOpenEditNote={(note) => {

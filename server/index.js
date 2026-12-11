@@ -2916,10 +2916,13 @@ app.get('/api/customers', (req, res) => {
       SELECT 
         c.*,
         COUNT(CASE WHEN sn.status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(sn.note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN sn.id END) AS total_notes,
+        COUNT(CASE WHEN sn.status != 'ANULADO' AND COALESCE(sn.note_type, 'VENTA') = 'COTIZACION' THEN sn.id END) AS total_quotes,
         COALESCE(SUM(CASE WHEN sn.status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(sn.note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN sn.total_amount ELSE 0 END), 0) AS total_purchases,
         COALESCE(SUM(CASE WHEN sn.status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(sn.note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN sn.balance_amount ELSE 0 END), 0) AS total_debt
       FROM customers c
-      LEFT JOIN sales_notes sn ON c.id = sn.customer_id
+      LEFT JOIN sales_notes sn
+        ON (sn.customer_id = c.id OR (sn.customer_id IS NULL AND UPPER(TRIM(COALESCE(sn.customer_name, ''))) = UPPER(TRIM(c.name))))
+        AND COALESCE(sn.note_type, 'VENTA') != 'REPOSICION_TIENDA'
     `;
     const params = [];
     if (search) {
@@ -2995,20 +2998,32 @@ app.get('/api/customers/:id/statement', (req, res) => {
       return res.status(404).json({ success: false, error: 'Cliente no encontrado.' });
     }
     const notes = db.prepare(`
-      SELECT * FROM sales_notes 
-      WHERE customer_id = ? 
-      ORDER BY date DESC, id DESC
-    `).all(req.params.id);
+      SELECT
+        sn.*,
+        (SELECT COUNT(id) FROM sales_note_items WHERE note_id = sn.id) AS items_count
+      FROM sales_notes sn
+      WHERE (
+        sn.customer_id = ?
+        OR (sn.customer_id IS NULL AND UPPER(TRIM(COALESCE(sn.customer_name, ''))) = UPPER(TRIM(?)))
+      )
+        AND COALESCE(sn.note_type, 'VENTA') != 'REPOSICION_TIENDA'
+        AND COALESCE(sn.status, '') != 'ANULADO'
+      ORDER BY sn.date DESC, sn.id DESC
+    `).all(req.params.id, customer.name || '');
 
     const summary = db.prepare(`
       SELECT 
         COUNT(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN id END) AS total_notes_count,
+        COUNT(CASE WHEN status != 'ANULADO' AND COALESCE(note_type, 'VENTA') = 'COTIZACION' THEN id END) AS total_quotes_count,
         COALESCE(SUM(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN total_amount ELSE 0 END), 0) AS total_invoiced,
         COALESCE(SUM(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN paid_amount ELSE 0 END), 0) AS total_paid,
         COALESCE(SUM(CASE WHEN status NOT IN ('ANULADO', 'COTIZACION') AND COALESCE(note_type, 'VENTA') NOT IN ('COTIZACION', 'REPOSICION_TIENDA') THEN balance_amount ELSE 0 END), 0) AS total_balance_due
       FROM sales_notes
-      WHERE customer_id = ?
-    `).get(req.params.id);
+      WHERE (
+        customer_id = ?
+        OR (customer_id IS NULL AND UPPER(TRIM(COALESCE(customer_name, ''))) = UPPER(TRIM(?)))
+      )
+    `).get(req.params.id, customer.name || '');
 
     res.json({
       success: true,

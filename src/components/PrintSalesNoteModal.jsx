@@ -345,7 +345,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
           }
         }
       `}</style>
-      <div className="modal-overlay" style={{ zIndex: 1100, overflowY: 'auto', padding: '12px' }}>
+      <div className="modal-overlay" style={{ zIndex: 10020, overflowY: 'auto', padding: '12px' }}>
       <div 
         className="modal-content" 
         style={{ 

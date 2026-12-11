@@ -131,7 +131,7 @@ export default function AddPaymentModal({
     <div style={{
       position: 'fixed',
       inset: 0,
-      zIndex: 9999,
+      zIndex: 10010,
       background: 'rgba(5, 10, 24, 0.78)',
       backdropFilter: 'blur(8px)',
       display: 'flex',

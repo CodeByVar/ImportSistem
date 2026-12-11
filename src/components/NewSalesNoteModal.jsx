@@ -414,6 +414,7 @@ export default function NewSalesNoteModal({
   onStockQuickAdded,
   noteToEdit = null,
   initialNoteType = 'VENTA',
+  initialCustomer = null,
   defaultDate = '',
   products = [] 
 }) {
@@ -629,7 +630,7 @@ export default function NewSalesNoteModal({
             ? { id: null, name: 'REPOSICIÓN TIENDA CENTRAL', phone: '', address: 'TIENDA CENTRAL', code: 'INTERNO' }
             : startAsQuickSale
               ? { id: null, name: '', phone: '', address: 'EN TIENDA', code: 'TIENDA' }
-              : null
+              : (initialCustomer || null)
         );
         setCustomerSearch('');
         setIsCreatingCustomer(false);
@@ -659,9 +660,9 @@ export default function NewSalesNoteModal({
             ? 'TIENDA CENTRAL'
             : startAsQuickSale
               ? 'EN TIENDA'
-              : ''
+              : (initialCustomer?.address || '')
         );
-        setDeliveryLocationUrl('');
+        setDeliveryLocationUrl(initialCustomer?.store_location_url || '');
         setNotes('');
         setErrorMessage('');
         const firstRowId = Date.now();
@@ -714,7 +715,7 @@ export default function NewSalesNoteModal({
         })
         .catch(err => console.error('Error fetching customers:', err));
     }
-  }, [isOpen, noteToEdit, initialNoteType, defaultDate]);
+  }, [isOpen, noteToEdit, initialNoteType, initialCustomer, defaultDate]);
 
   // Filter customers for Step 1
   const filteredCustomers = useMemo(() => {
@@ -1605,7 +1606,7 @@ export default function NewSalesNoteModal({
     <div style={{
       position: 'fixed',
       inset: 0,
-      zIndex: 9999,
+      zIndex: 10005,
       background: 'rgba(5, 10, 24, 0.78)',
       backdropFilter: 'blur(8px)',
       display: 'flex',
