@@ -14,7 +14,10 @@ import {
   Zap,
   User,
   Calendar,
-  Truck
+  Truck,
+  Sliders,
+  RotateCcw,
+  AlertCircle
 } from 'lucide-react';
 import {
   generateNotePngFile,
@@ -22,18 +25,143 @@ import {
   triggerFileDownload
 } from '../utils/noteExport';
 
+const PRINT_PROFILE_STORAGE_KEY = 'siscontrol_print_profile_v1';
+const PRINT_MARGINS_STORAGE_KEY = 'siscontrol_print_margins_v1';
+
+const DEFAULT_PRINT_PROFILES = {
+  blanco: {
+    id: 'blanco',
+    short: 'Hoja en Blanco',
+    desc: 'Diseño completo con logo y pie',
+    isLetterhead: false,
+    isSmall: false,
+    top: 0.8,
+    bottom: 0.8,
+    left: 0.8,
+    right: 0.8
+  },
+  'membretada-peq-nueva': {
+    id: 'membretada-peq-nueva',
+    short: 'Peq. Nueva',
+    desc: 'Membretada pequeña nueva (2.5 / 17 cm)',
+    isLetterhead: true,
+    isSmall: true,
+    top: 2.5,
+    bottom: 17,
+    left: 0.4,
+    right: 0.4
+  },
+  'membretada-peq-antigua': {
+    id: 'membretada-peq-antigua',
+    short: 'Peq. Antigua',
+    desc: 'Membretada pequeña antigua (2.5 / 15 cm)',
+    isLetterhead: true,
+    isSmall: true,
+    top: 2.5,
+    bottom: 15,
+    left: 0.4,
+    right: 0.4
+  },
+  'membretada-grande': {
+    id: 'membretada-grande',
+    short: 'Membr. Grande',
+    desc: 'Membretada carta grande (3.5 / 5 cm)',
+    isLetterhead: true,
+    isSmall: false,
+    top: 3.5,
+    bottom: 5,
+    left: 0.5,
+    right: 0.5
+  }
+};
+
+function loadSavedProfileId() {
+  try {
+    const saved = localStorage.getItem(PRINT_PROFILE_STORAGE_KEY);
+    if (saved && DEFAULT_PRINT_PROFILES[saved]) return saved;
+  } catch {
+    // ignore
+  }
+  return 'blanco';
+}
+
+function loadSavedMarginsMap() {
+  try {
+    const raw = localStorage.getItem(PRINT_MARGINS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
 export default function PrintSalesNoteModal({ 
   isOpen, 
   onClose, 
   note 
 }) {
-  const [paperSize, setPaperSize] = useState('carta'); // 'carta' (Letter) or 'media-carta' (Half Letter)
-  const [marginSize, setMarginSize] = useState('normal'); // 'normal', 'estrecho', 'compacto'
-  const [scale, setScale] = useState(100); // 100, 90, 80
+  const [printProfile, setPrintProfile] = useState(loadSavedProfileId);
+  const [customMarginsMap, setCustomMarginsMap] = useState(loadSavedMarginsMap);
+  const [showMarginCalibrator, setShowMarginCalibrator] = useState(false);
+  const [scale, setScale] = useState(100); // 100, 95, 90, 85, 80
   const [exportBusy, setExportBusy] = useState(''); // '' | 'png' | 'pdf'
   const [shareFeedback, setShareFeedback] = useState('');
   const [lastWaUrl, setLastWaUrl] = useState('');
   const [waPhone, setWaPhone] = useState('');
+
+  const activeProfileDef = DEFAULT_PRINT_PROFILES[printProfile] || DEFAULT_PRINT_PROFILES.blanco;
+  const isLetterhead = activeProfileDef.isLetterhead;
+  const savedOverride = customMarginsMap[printProfile] || {};
+  const activeMargins = {
+    top: savedOverride.top !== undefined ? Number(savedOverride.top) : activeProfileDef.top,
+    bottom: savedOverride.bottom !== undefined ? Number(savedOverride.bottom) : activeProfileDef.bottom,
+    left: savedOverride.left !== undefined ? Number(savedOverride.left) : activeProfileDef.left,
+    right: savedOverride.right !== undefined ? Number(savedOverride.right) : activeProfileDef.right
+  };
+
+  const handleSelectProfile = (nextId) => {
+    setPrintProfile(nextId);
+    try {
+      localStorage.setItem(PRINT_PROFILE_STORAGE_KEY, nextId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarginChange = (side, val) => {
+    const num = Math.max(0, Math.min(24, parseFloat(val) || 0));
+    setCustomMarginsMap(prev => {
+      const updated = {
+        ...prev,
+        [printProfile]: {
+          ...activeMargins,
+          [side]: num
+        }
+      };
+      try {
+        localStorage.setItem(PRINT_MARGINS_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const handleResetProfileMargins = () => {
+    setCustomMarginsMap(prev => {
+      const updated = { ...prev };
+      delete updated[printProfile];
+      try {
+        localStorage.setItem(PRINT_MARGINS_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
 
   useEffect(() => {
     if (isOpen && note) {
@@ -162,7 +290,7 @@ export default function PrintSalesNoteModal({
     }
 
     try {
-      const { blob, file, filename } = await generateNotePdfFile(note, paperSize);
+      const { blob, file, filename } = await generateNotePdfFile(note, 'carta');
 
       // Móvil / App: compartir PDF adjunto directo a WhatsApp
       if (isMobile && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -206,8 +334,7 @@ export default function PrintSalesNoteModal({
         const modeText = it.sale_mode === 'CAJA'
           ? `${it.boxes_count} cj (${it.units_per_box} u/cj)`
           : `${it.quantity} unid`;
-        const alistar = it.warehouse_source ? ` [Alistar: ${it.warehouse_source}]` : '';
-        return `${idx + 1}. *${it.description}* (${it.sku}): *${modeText}*${alistar}`;
+        return `${idx + 1}. *${it.description}* (${it.sku}): *${modeText}*`;
       }).join('\n');
 
       const restockMsg = `*IMPORTADORA RIVERO*
@@ -256,8 +383,7 @@ ${note.notes ? `*Observaciones:* ${note.notes}\n` : ''}_Cotización referencial.
 
     const itemsText = (note.items || []).map((it, idx) => {
       const modeText = it.sale_mode === 'CAJA' ? `${it.boxes_count} cjs (${it.units_per_box} u/cj)` : `${it.quantity} unid`;
-      const alistar = it.warehouse_source ? ` [Alistar: ${it.warehouse_source}]` : '';
-      return `${idx + 1}. *${it.description}* (${it.sku}): ${modeText} x Bs ${Number(it.unit_price).toFixed(2)} = Bs ${Number(it.subtotal).toFixed(2)}${alistar}`;
+      return `${idx + 1}. *${it.description}* (${it.sku}): ${modeText} x Bs ${Number(it.unit_price).toFixed(2)} = Bs ${Number(it.subtotal).toFixed(2)}`;
     }).join('\n');
 
     let deliveryText = note.delivery_type ? `${note.delivery_type} - ` : '';
@@ -292,12 +418,6 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
     return num.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  const getWarehouseLabel = (src) => {
-    if (src === 'TIENDA') return 'TIENDA';
-    if (src === 'CASA CUBANO') return 'C. CUBANO';
-    return 'ALMACÉN';
-  };
-
   const formatItemQtyDisplay = (it) => {
     const isBox = it.sale_mode === 'CAJA';
     if (isBox) return String(it.units_per_box || 1);
@@ -321,27 +441,35 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
       transform: `scale(${scale / 100})`,
       transformOrigin: 'top center',
       width: '100%',
-      maxWidth: paperSize === 'media-carta' ? '820px' : '920px',
+      maxWidth: isLetterhead ? '860px' : '920px',
       margin: '0 auto',
       background: '#ffffff',
       color: '#0B2241',
       fontFamily: "'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-      borderRadius: '10px',
+      borderRadius: isLetterhead ? '6px' : '10px',
       overflow: 'hidden',
       position: 'relative'
     };
   };
 
-  const innerSheetPad = marginSize === 'compacto' ? '12px 14px 10px' : marginSize === 'estrecho' ? '18px 20px 14px' : '24px 28px 18px';
+  const innerSheetPad = isLetterhead ? '8px 10px 8px' : '22px 26px 16px';
+  const itemsCount = (note.items || []).length;
+  const showSmallSheetOverflowHint = activeProfileDef.isSmall && itemsCount >= 8;
 
   return createPortal(
     <div id="siscontrol-print-portal">
-      {/* Dynamic @page sizing according to user selection */}
+      {/* Dynamic @page sizing according to selected profile & calibrated cm margins */}
       <style>{`
         @media print {
           @page {
-            size: ${paperSize === 'media-carta' ? '215.9mm 139.7mm' : 'letter portrait'};
-            margin: ${marginSize === 'compacto' ? '4mm' : marginSize === 'estrecho' ? '6mm' : '10mm'};
+            size: letter portrait;
+            margin: ${activeMargins.top}cm ${activeMargins.right}cm ${activeMargins.bottom}cm ${activeMargins.left}cm;
+          }
+          body.printing-sale-note #printable-sale-note {
+            transform: ${scale !== 100 ? `scale(${scale / 100})` : 'none'} !important;
+            transform-origin: top center !important;
+            max-width: 100% !important;
+            width: 100% !important;
           }
         }
       `}</style>
@@ -361,101 +489,168 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
         }}
       >
         {/* Controls Toolbar (Hidden when printing) */}
-        <div className="no-print px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-orange-500/12 border border-orange-500/30 flex items-center justify-center text-[#FF8C00] shrink-0">
-              <Printer size={20} />
-            </div>
-            <div className="min-w-0">
-              <div className="font-heading text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight">
-                Impresión & Despacho: <span className="text-[#FF8C00] font-mono">{note.note_code}</span>
+        <div className="no-print px-4 py-3 sm:px-5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5">
+          <div className="flex items-center justify-between flex-wrap gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-orange-500/12 border border-orange-500/30 flex items-center justify-center text-[#FF8C00] shrink-0">
+                <Printer size={19} />
               </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 m-0">
-                {isRestock
-                  ? 'Guía interna de reposición Almacén → Tienda (Sin precios ni cobro)'
-                  : isQuote
-                    ? 'Cotización / Proforma comercial — Envía en Imagen, PDF o texto por WhatsApp'
-                    : 'Ajusta tamaño de hoja, imprime o envía en Imagen / PDF por WhatsApp'}
-              </p>
+              <div className="min-w-0">
+                <div className="font-heading text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight">
+                  Impresión & Despacho: <span className="text-[#FF8C00] font-mono">{note.note_code}</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 m-0 truncate">
+                  {isLetterhead
+                    ? `Modo Membretada (${activeMargins.top} cm arriba · ${activeMargins.bottom} cm abajo) — Sin logo ni firmas`
+                    : (isRestock
+                      ? 'Guía interna de reposición Almacén → Tienda (Sin precios ni cobro)'
+                      : isQuote
+                        ? 'Cotización / Proforma — Diseño completo para hoja en blanco y WhatsApp'
+                        : 'Hoja en Blanco — Diseño completo con logo para papel blanco y WhatsApp')}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Scale */}
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Escala:</span>
+                <select 
+                  value={scale} 
+                  onChange={(e) => setScale(Number(e.target.value))}
+                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-white outline-none cursor-pointer pr-1"
+                >
+                  <option value={100} className="bg-white dark:bg-slate-900">100%</option>
+                  <option value={95} className="bg-white dark:bg-slate-900">95%</option>
+                  <option value={90} className="bg-white dark:bg-slate-900">90%</option>
+                  <option value={85} className="bg-white dark:bg-slate-900">85%</option>
+                  <option value={80} className="bg-white dark:bg-slate-900">80%</option>
+                </select>
+              </div>
+
+              {/* Calibrar márgenes cm */}
+              <button
+                type="button"
+                onClick={() => setShowMarginCalibrator(prev => !prev)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                  showMarginCalibrator
+                    ? 'bg-sky-600 text-white border-sky-600'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200/70'
+                }`}
+                title="Ajustar manualmente los márgenes en centímetros (se guarda en esta computadora)"
+              >
+                <Sliders size={13} />
+                <span>Márgenes ({activeMargins.top}/{activeMargins.bottom} cm)</span>
+              </button>
+
+              <button 
+                type="button"
+                onClick={handlePrint}
+                className="btn btn-primary"
+                style={{ fontSize: '0.78rem', padding: '7px 14px', gap: '6px', fontWeight: 800 }}
+              >
+                <Printer size={14} />
+                <span>Imprimir</span>
+              </button>
+
+              <button 
+                type="button"
+                onClick={onClose}
+                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                title="Cerrar"
+              >
+                <X size={17} />
+              </button>
             </div>
           </div>
 
-          {/* Quick Settings */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Paper Size */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 pl-2 pr-1">Hoja:</span>
-              <button 
-                type="button" 
-                onClick={() => setPaperSize('carta')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  paperSize === 'carta'
-                    ? 'bg-[#FF8C00] text-[#0D0D0D] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                }`}
-              >
-                Carta (A4)
-              </button>
-              <button 
-                type="button" 
-                onClick={() => setPaperSize('media-carta')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  paperSize === 'media-carta'
-                    ? 'bg-[#FF8C00] text-[#0D0D0D] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                }`}
-              >
-                Media Carta
-              </button>
-            </div>
-
-            {/* Margins */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Margen:</span>
-              <select 
-                value={marginSize} 
-                onChange={(e) => setMarginSize(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-800 dark:text-white outline-none cursor-pointer pr-1"
-              >
-                <option value="normal" className="bg-white dark:bg-slate-900">Normal</option>
-                <option value="estrecho" className="bg-white dark:bg-slate-900">Estrecho</option>
-                <option value="compacto" className="bg-white dark:bg-slate-900">Compacto</option>
-              </select>
-            </div>
-
-            {/* Scale */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Escala:</span>
-              <select 
-                value={scale} 
-                onChange={(e) => setScale(Number(e.target.value))}
-                className="bg-transparent text-xs font-bold text-slate-800 dark:text-white outline-none cursor-pointer pr-1"
-              >
-                <option value={100} className="bg-white dark:bg-slate-900">100%</option>
-                <option value={90} className="bg-white dark:bg-slate-900">90%</option>
-                <option value={80} className="bg-white dark:bg-slate-900">80%</option>
-              </select>
-            </div>
-
-            <button 
-              type="button"
-              onClick={handlePrint}
-              className="btn btn-primary"
-              style={{ fontSize: '0.78rem', padding: '7px 14px', gap: '6px', fontWeight: 800 }}
-            >
-              <Printer size={14} />
-              <span>Imprimir</span>
-            </button>
-
-            <button 
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              title="Cerrar"
-            >
-              <X size={17} />
-            </button>
+          {/* 4 Perfiles Rápidos de Hoja: En Blanco vs 3 Membretadas exactas */}
+          <div className="flex items-center gap-1.5 flex-wrap pt-1">
+            <span className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400 mr-1">Tipo de Hoja:</span>
+            {Object.values(DEFAULT_PRINT_PROFILES).map((prof) => {
+              const active = printProfile === prof.id;
+              return (
+                <button
+                  key={prof.id}
+                  type="button"
+                  onClick={() => handleSelectProfile(prof.id)}
+                  title={prof.desc}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+                    active
+                      ? (prof.isLetterhead
+                        ? 'bg-[#0B2241] text-white border-[#0B2241] shadow-sm'
+                        : 'bg-[#FF8C00] text-[#0D0D0D] border-[#FF8C00] shadow-sm')
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#FF8C00]'
+                  }`}
+                >
+                  <span>{prof.short}</span>
+                  {prof.isLetterhead && (
+                    <span className={`ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                      active ? 'bg-white/20 text-amber-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}>
+                      {prof.top}/{prof.bottom}cm
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
+
+          {/* Panel desplegable de calibración fina de márgenes (en cm, guardado en esta compu) */}
+          {showMarginCalibrator && (
+            <div className="p-2.5 rounded-xl bg-sky-50/90 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-500/40 flex items-center justify-between flex-wrap gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="text-[11px] font-black text-sky-900 dark:text-sky-200">
+                  Calibrar {activeProfileDef.short} (cm):
+                </span>
+                {[
+                  { key: 'top', label: 'Arriba' },
+                  { key: 'bottom', label: 'Abajo' },
+                  { key: 'left', label: 'Izq.' },
+                  { key: 'right', label: 'Der.' }
+                ].map(m => (
+                  <label key={m.key} className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    <span>{m.label}:</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="24"
+                      value={activeMargins[m.key]}
+                      onChange={(e) => handleMarginChange(m.key, e.target.value)}
+                      className="w-16 h-7 px-1.5 rounded-lg bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-500/50 text-center font-mono font-black text-xs text-slate-900 dark:text-white"
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={handleResetProfileMargins}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-slate-100"
+                title="Volver a las medidas originales de este perfil"
+              >
+                <RotateCcw size={12} />
+                <span>Restaurar ({activeProfileDef.top}/{activeProfileDef.bottom} cm)</span>
+              </button>
+            </div>
+          )}
+
+          {/* Aviso inteligente si la nota es larga para hoja pequeña */}
+          {showSmallSheetOverflowHint && (
+            <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-500/40 flex items-center justify-between gap-2 flex-wrap text-xs text-amber-950 dark:text-amber-200 font-bold">
+              <div className="flex items-center gap-1.5">
+                <AlertCircle size={14} className="text-amber-600 shrink-0" />
+                <span>Esta nota tiene {itemsCount} productos: si sobrepasa la hoja pequeña, cambia a Membretada Grande o reduce la escala a 90%.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelectProfile('membretada-grande')}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-black cursor-pointer shrink-0"
+              >
+                Cambiar a Membr. Grande
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Barra de Envío Directo a WhatsApp (Número editable + Imagen HD / PDF / Texto) */}
@@ -556,12 +751,389 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
           maxHeight: 'calc(92dvh - 82px)',
           display: 'block'
         }}>
-          {/* THE PHYSICAL SHEET (Diseño Corporativo Navy #0B2241 + Naranja Rivero #FF8C00) */}
+          {/* THE PHYSICAL SHEET: Modo Membretada (compacto, sin logo/firmas/pie) vs Hoja en Blanco (Corporativo Navy + Naranja) */}
           <div 
             id="printable-sale-note" 
             className="printable-document"
             style={{ ...getContainerStyle(), minWidth: '700px', boxShadow: '0 14px 36px rgba(11, 34, 65, 0.25)' }}
           >
+            {isLetterhead ? (
+              <div style={{ background: '#ffffff', color: '#0F172A' }}>
+                {/* Guía visual superior SOLO EN PANTALLA (se oculta automáticamente al imprimir) */}
+                <div
+                  className="no-print"
+                  style={{
+                    background: 'repeating-linear-gradient(-45deg, #f8fafc, #f8fafc 8px, #f1f5f9 8px, #f1f5f9 16px)',
+                    borderBottom: '1.5px dashed #94a3b8',
+                    padding: '9px 14px',
+                    textAlign: 'center',
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    color: '#475569'
+                  }}
+                >
+                  ESPACIO RESERVADO MEMBRETE SUPERIOR: {activeMargins.top} cm (no se imprime — aquí va tu logo preimpreso)
+                </div>
+
+                {/* CONTENIDO IMPRIMIBLE COMPACTO PARA HOJA MEMBRETADA */}
+                <div style={{ padding: innerSheetPad }}>
+                  {/* 1. Cabecera Compacta (Sin logo) estilo Planilla Limpia */}
+                  <div style={{
+                    border: '1.5px solid #1E293B',
+                    marginBottom: '6px',
+                    display: 'grid',
+                    gridTemplateColumns: '1.55fr 1fr',
+                    background: '#ffffff'
+                  }}>
+                    {/* Columna Izquierda: Cliente / Dirección / Entrega */}
+                    <div style={{ padding: '6px 9px', borderRight: '1.5px solid #1E293B', display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.75rem' }}>
+                      {isRestock ? (
+                        <>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'baseline' }}>
+                            <span style={{ fontWeight: 800, color: '#334155', minWidth: '82px', fontSize: '0.69rem' }}>DESTINO:</span>
+                            <span style={{ fontWeight: 900, color: '#0F172A', fontSize: '0.84rem', textTransform: 'uppercase' }}>
+                              {note.delivery_destination || note.customer_name || 'TIENDA CENTRAL'}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'baseline' }}>
+                            <span style={{ fontWeight: 800, color: '#334155', minWidth: '82px', fontSize: '0.69rem' }}>SOLICITA:</span>
+                            <span style={{ fontWeight: 700, color: '#0F172A' }}>{note.seller_name || 'TIENDA'}</span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'baseline' }}>
+                            <span style={{ fontWeight: 800, color: '#334155', minWidth: '72px', fontSize: '0.69rem' }}>CLIENTE:</span>
+                            <span style={{ fontWeight: 900, color: '#0F172A', fontSize: '0.85rem', textTransform: 'uppercase' }}>
+                              {note.customer_name}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'baseline' }}>
+                            <span style={{ fontWeight: 800, color: '#334155', minWidth: '72px', fontSize: '0.69rem' }}>DIRECCIÓN:</span>
+                            <span style={{ fontWeight: 700, color: '#0F172A' }}>{note.customer_address || 'Cochabamba'}</span>
+                          </div>
+                          {(note.delivery_type || note.delivery_destination) && (
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'baseline' }}>
+                              <span style={{ fontWeight: 800, color: '#334155', minWidth: '72px', fontSize: '0.69rem' }}>ENTREGA:</span>
+                              <span style={{ fontWeight: 700, color: '#1E3A8A', fontSize: '0.72rem' }}>
+                                {note.delivery_type ? `${note.delivery_type}: ` : ''}
+                                {note.delivery_destination || note.customer_address || 'TIENDA / ALMACÉN'}
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {/* Columna Derecha: Fecha, Fecha Entrega (si aplica), Código resaltado y Teléfono */}
+                    <div style={{ padding: '6px 9px', display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.74rem', justifyContent: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontWeight: 800, color: '#334155', fontSize: '0.69rem' }}>
+                          {(!isRestock && note.delivery_date && note.delivery_date !== note.date) ? 'F. PEDIDO:' : 'FECHA:'}
+                        </span>
+                        <span style={{ fontWeight: 800, color: '#0F172A', fontFamily: "'JetBrains Mono', monospace" }}>{note.date}</span>
+                      </div>
+
+                      {!isRestock && note.delivery_date && note.delivery_date !== note.date && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontWeight: 800, color: '#0369A1', fontSize: '0.69rem' }}>F. ENTREGA:</span>
+                          <span style={{
+                            fontWeight: 900,
+                            color: '#0369A1',
+                            background: '#E0F2FE',
+                            border: '1px solid #7DD3FC',
+                            padding: '0 5px',
+                            borderRadius: '4px',
+                            fontFamily: "'JetBrains Mono', monospace",
+                            fontSize: '0.73rem'
+                          }}>
+                            {note.delivery_date}
+                          </span>
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontWeight: 800, color: '#334155', fontSize: '0.69rem' }}>
+                          {isRestock ? 'GUÍA N°:' : isQuote ? 'COTIZ. N°:' : 'CÓDIGO:'}
+                        </span>
+                        <span style={{
+                          fontWeight: 900,
+                          color: '#991B1B',
+                          background: '#FEE2E2',
+                          border: '1px solid #FCA5A5',
+                          padding: '1px 7px',
+                          borderRadius: '4px',
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: '0.79rem',
+                          letterSpacing: '0.03em'
+                        }}>
+                          {note.note_code}
+                        </span>
+                      </div>
+
+                      {!isRestock && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontWeight: 800, color: '#334155', fontSize: '0.69rem' }}>TELF.:</span>
+                          <span style={{ fontWeight: 800, color: '#0F172A', fontFamily: "'JetBrains Mono', monospace" }}>
+                            {note.customer_phone || '-'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. Tabla Compacta de Productos (SIN ALISTAR EN, alto contraste, ahorro de tinta) */}
+                  <table style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    fontSize: '0.73rem',
+                    border: '1.5px solid #1E293B',
+                    marginBottom: '6px'
+                  }}>
+                    <thead>
+                      <tr style={{ background: '#F1F5F9', color: '#0F172A', borderBottom: '1.5px solid #1E293B', textAlign: 'center' }}>
+                        <th style={{ padding: '4px 4px', width: '8%', borderRight: '1px solid #475569', fontSize: '0.65rem', fontWeight: 900 }}>CANT.<br/>CAJAS</th>
+                        <th style={{ padding: '4px 4px', width: '9%', borderRight: '1px solid #475569', fontSize: '0.65rem', fontWeight: 900 }}>
+                          {isRestock ? 'U / CAJA' : <>CANT.<br/>UNI.</>}
+                        </th>
+                        {!isRestock && (
+                          <th style={{ padding: '4px 4px', width: '7%', borderRight: '1px solid #475569', fontSize: '0.65rem', fontWeight: 900 }}>UN/<br/>MED</th>
+                        )}
+                        <th style={{ padding: '4px 8px', textAlign: 'left', borderRight: '1px solid #475569', fontSize: '0.66rem', fontWeight: 900 }}>DETALLE DEL PRODUCTO</th>
+                        <th style={{ padding: '4px 6px', width: isRestock ? '20%' : '14%', borderRight: isRestock ? 'none' : '1px solid #475569', fontSize: '0.66rem', fontWeight: 900 }}>CÓDIGO</th>
+                        {!isRestock && (
+                          <>
+                            <th style={{ padding: '4px 6px', width: '11%', textAlign: 'right', borderRight: '1px solid #475569', fontSize: '0.66rem', fontWeight: 900 }}>PRECIO</th>
+                            <th style={{ padding: '4px 6px', width: '12%', textAlign: 'right', fontSize: '0.66rem', fontWeight: 900 }}>SUBTOTAL</th>
+                          </>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(note.items || []).map((it, idx) => {
+                        const isBox = it.sale_mode === 'CAJA';
+                        return (
+                          <tr key={it.id || idx} style={{ background: idx % 2 === 0 ? '#ffffff' : '#F8FAFC', borderBottom: '1px solid #94A3B8' }}>
+                            <td style={{ padding: '4px 4px', textAlign: 'center', fontWeight: 900, color: '#0F172A', borderRight: '1px solid #94A3B8' }}>
+                              {isBox ? it.boxes_count : '-'}
+                            </td>
+                            <td style={{ padding: '4px 4px', textAlign: 'center', fontWeight: 800, color: '#0F172A', borderRight: '1px solid #94A3B8' }}>
+                              {formatItemQtyDisplay(it)}
+                            </td>
+                            {!isRestock && (
+                              <td style={{ padding: '4px 4px', textAlign: 'center', fontWeight: 700, fontSize: '0.68rem', color: '#334155', borderRight: '1px solid #94A3B8' }}>
+                                {it.unit_med || 'UNI'}
+                              </td>
+                            )}
+                            <td style={{ padding: '4px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #94A3B8', lineHeight: 1.22 }}>
+                              {it.description}
+                            </td>
+                            <td style={{ padding: '4px 6px', textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: '#0F172A', fontSize: '0.71rem', borderRight: isRestock ? 'none' : '1px solid #94A3B8' }}>
+                              {it.sku}
+                            </td>
+                            {!isRestock && (
+                              <>
+                                <td style={{ padding: '4px 6px', textAlign: 'right', fontWeight: 700, color: '#0F172A', fontFamily: "'JetBrains Mono', monospace", borderRight: '1px solid #94A3B8' }}>
+                                  {formatBs(it.unit_price)}
+                                </td>
+                                <td style={{ padding: '4px 6px', textAlign: 'right', fontWeight: 900, color: '#0F172A', fontFamily: "'JetBrains Mono', monospace" }}>
+                                  {formatBs(it.subtotal)}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {/* 3. Resumen Compacto Inferior (Total Cajas + Abonos | TOTAL / A/C / SALDO) */}
+                  {isRestock ? (
+                    <div style={{
+                      border: '1.5px solid #1E293B',
+                      padding: '5px 10px',
+                      marginBottom: '5px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: '0.76rem',
+                      fontWeight: 900,
+                      background: '#F8FAFC'
+                    }}>
+                      <span>RESPONSABLE: {note.seller_name || 'TIENDA'}</span>
+                      <span>TOTAL CAJAS SOLICITADAS: {computedTotalBoxes} CAJAS</span>
+                    </div>
+                  ) : isQuote ? (
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1.55fr 1fr',
+                      gap: '8px',
+                      marginBottom: '5px',
+                      alignItems: 'stretch'
+                    }}>
+                      <div style={{ border: '1.5px solid #1E293B', padding: '5px 8px', fontSize: '0.71rem', lineHeight: 1.35 }}>
+                        <div><strong>TOTAL CAJAS:</strong> {computedTotalBoxes} · <strong>ATENDIDO POR:</strong> {note.seller_name || 'VENTAS'}</div>
+                        <div style={{ color: '#475569' }}>Cotización referencial válida hasta <strong>{note.due_date || note.date}</strong> (no reserva inventario).</div>
+                      </div>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', border: '1.5px solid #1E293B', fontSize: '0.78rem' }}>
+                        <tbody>
+                          <tr style={{ background: '#F8FAFC' }}>
+                            <td style={{ padding: '6px 8px', fontWeight: 900, borderRight: '1px solid #1E293B' }}>TOTAL COTIZ.</td>
+                            <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 900, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.88rem' }}>
+                              Bs {formatBs(note.total_amount)}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1.55fr 1fr',
+                      gap: '8px',
+                      marginBottom: '5px',
+                      alignItems: 'start'
+                    }}>
+                      {/* Izquierda: Total Cajas + Tabla compacta de Abonos (A/C) */}
+                      <div style={{ border: '1.5px solid #1E293B' }}>
+                        <div style={{
+                          padding: '3px 8px',
+                          background: '#F1F5F9',
+                          borderBottom: '1px solid #475569',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '0.69rem',
+                          fontWeight: 900
+                        }}>
+                          <span>TOTAL CAJAS: {computedTotalBoxes}</span>
+                          <span>ATENDIDO POR: {note.seller_name || 'VENTAS'}</span>
+                        </div>
+                        {(note.payments && note.payments.length > 0) ? (
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.68rem' }}>
+                            <tbody>
+                              {note.payments.map((p, idx) => (
+                                <tr key={p.id || idx} style={{ borderBottom: idx < note.payments.length - 1 ? '1px solid #CBD5E1' : 'none' }}>
+                                  <td style={{ padding: '3px 6px', fontWeight: 700 }}>{p.registered_by || note.seller_name || 'VENTAS'}</td>
+                                  <td style={{ padding: '3px 6px', color: '#334155' }}>{p.payment_method}{p.account_info ? ` (${p.account_info})` : ''}</td>
+                                  <td style={{ padding: '3px 6px', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                    {p.payment_date}{p.payment_time ? ` ${p.payment_time}` : ''}
+                                  </td>
+                                  <td style={{ padding: '3px 6px', textAlign: 'right', fontWeight: 800, color: '#15803D', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                    Bs {formatBs(p.amount)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <div style={{ padding: '4px 8px', fontSize: '0.68rem', color: '#64748b', fontStyle: 'italic' }}>
+                            Sin abonos registrados (F. límite pago: {note.due_date || note.date})
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Derecha: Cuadro apilado TOTAL / A/C / SALDO idéntico a tu planilla */}
+                      <table style={{ width: '100%', borderCollapse: 'collapse', border: '1.5px solid #1E293B', fontSize: '0.76rem' }}>
+                        <tbody>
+                          <tr style={{ borderBottom: '1px solid #475569' }}>
+                            <td style={{ padding: '4px 8px', fontWeight: 900, background: '#F8FAFC', borderRight: '1px solid #475569', width: '42%' }}>TOTAL</td>
+                            <td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 900, fontFamily: "'JetBrains Mono', monospace", whiteSpace: 'nowrap' }}>
+                              Bs {formatBs(note.total_amount)}
+                            </td>
+                          </tr>
+                          <tr style={{ borderBottom: '1px solid #475569' }}>
+                            <td style={{ padding: '4px 8px', fontWeight: 900, background: '#F8FAFC', color: '#15803D', borderRight: '1px solid #475569' }}>A/C</td>
+                            <td style={{ padding: '4px 8px', textAlign: 'right', fontWeight: 800, color: '#15803D', fontFamily: "'JetBrains Mono', monospace", whiteSpace: 'nowrap' }}>
+                              Bs {formatBs(note.paid_amount)}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style={{
+                              padding: '4px 8px',
+                              fontWeight: 900,
+                              background: '#F8FAFC',
+                              color: Number(note.balance_amount || 0) > 0 ? '#B91C1C' : '#15803D',
+                              borderRight: '1px solid #475569'
+                            }}>
+                              SALDO
+                            </td>
+                            <td style={{
+                              padding: '4px 8px',
+                              textAlign: 'right',
+                              fontWeight: 900,
+                              color: Number(note.balance_amount || 0) > 0 ? '#B91C1C' : '#15803D',
+                              fontFamily: "'JetBrains Mono', monospace",
+                              whiteSpace: 'nowrap'
+                            }}>
+                              Bs {formatBs(note.balance_amount)}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* 4. Franja ESTADO y OBS (Sin firmas ni pie corporativo para máximo espacio en membretada) */}
+                  <table style={{ width: '100%', borderCollapse: 'collapse', border: '1.5px solid #1E293B', fontSize: '0.73rem' }}>
+                    <tbody>
+                      <tr style={{ borderBottom: '1px solid #1E293B' }}>
+                        <td style={{ width: '88px', padding: '4px 8px', fontWeight: 900, background: '#F1F5F9', borderRight: '1.5px solid #1E293B' }}>
+                          ESTADO
+                        </td>
+                        <td style={{
+                          padding: '4px 10px',
+                          textAlign: 'center',
+                          fontWeight: 900,
+                          letterSpacing: '0.05em',
+                          textTransform: 'uppercase',
+                          background: isRestock
+                            ? (note.status === 'RECIBIDO' ? '#DCFCE7' : '#FEF3C7')
+                            : isQuote
+                              ? '#E0F2FE'
+                              : (note.status === 'PAGADO' || Number(note.balance_amount || 0) <= 0 ? '#DCFCE7' : '#FEF3C7'),
+                          color: isRestock
+                            ? (note.status === 'RECIBIDO' ? '#166534' : '#92400E')
+                            : isQuote
+                              ? '#075985'
+                              : (note.status === 'PAGADO' || Number(note.balance_amount || 0) <= 0 ? '#166534' : '#92400E')
+                        }}>
+                          {isRestock
+                            ? (note.status === 'RECIBIDO' ? 'RECIBIDO EN TIENDA' : 'EN CURSO (POR DESPACHAR)')
+                            : isQuote
+                              ? 'COTIZACIÓN — EN ESPERA DE CONFIRMACIÓN'
+                              : (note.status === 'PAGADO' || Number(note.balance_amount || 0) <= 0 ? 'CANCELADO' : `${note.status} — SALDO Bs ${formatBs(note.balance_amount)}`)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ width: '88px', padding: '4px 8px', fontWeight: 900, background: '#F1F5F9', borderRight: '1.5px solid #1E293B' }}>
+                          OBS.
+                        </td>
+                        <td style={{ padding: '4px 10px', fontWeight: 600, color: '#0F172A', minHeight: '20px' }}>
+                          {note.notes || '\u00A0'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Guía visual inferior SOLO EN PANTALLA (se oculta automáticamente al imprimir) */}
+                <div
+                  className="no-print"
+                  style={{
+                    background: 'repeating-linear-gradient(-45deg, #f8fafc, #f8fafc 8px, #f1f5f9 8px, #f1f5f9 16px)',
+                    borderTop: '1.5px dashed #94a3b8',
+                    padding: '9px 14px',
+                    textAlign: 'center',
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    color: '#475569'
+                  }}
+                >
+                  MARGEN INFERIOR RESERVADO: {activeMargins.bottom} cm (no se imprime — respeta el pie / corte de tu {activeProfileDef.short})
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Subtle diagonal corporate watermark ribbons */}
             <div style={{
               position: 'absolute',
@@ -829,22 +1401,19 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                         <th style={{ padding: '10px 5px', width: '7%', borderRight: '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>UN/<br/>MED</th>
                       )}
                       <th style={{ padding: '10px 12px', textAlign: 'left', borderRight: '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>DETALLE DEL PRODUCTO</th>
-                      <th style={{ padding: '10px 8px', width: isRestock ? '17%' : '13%', borderRight: '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>CÓDIGO</th>
+                      <th style={{ padding: '10px 8px', width: isRestock ? '20%' : '14%', borderRight: isRestock ? 'none' : '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>CÓDIGO</th>
                       {!isRestock && (
                         <>
-                          <th style={{ padding: '10px 8px', width: '11%', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>PRECIO (Bs)</th>
-                          <th style={{ padding: '10px 8px', width: '12%', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>SUBTOTAL (Bs)</th>
+                          <th style={{ padding: '10px 8px', width: '12%', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.14)', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>PRECIO (Bs)</th>
+                          <th style={{ padding: '10px 8px', width: '13%', textAlign: 'right', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>SUBTOTAL (Bs)</th>
                         </>
                       )}
-                      <th style={{ padding: '10px 8px', width: isRestock ? '14%' : '12%', fontSize: '0.70rem', fontWeight: 800, letterSpacing: '0.04em' }}>ALISTAR EN</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(note.items || []).map((it, idx) => {
                       const isBox = it.sale_mode === 'CAJA';
                       const bg = idx % 2 === 0 ? '#ffffff' : '#F8FAFC';
-                      const pillBg = it.warehouse_source === 'TIENDA' ? '#FEF3C7' : it.warehouse_source === 'CASA CUBANO' ? '#F3E8FF' : '#DCFCE7';
-                      const pillColor = it.warehouse_source === 'TIENDA' ? '#92400E' : it.warehouse_source === 'CASA CUBANO' ? '#6B21A8' : '#15803D';
 
                       return (
                         <tr key={it.id || idx} style={{ background: bg, borderBottom: '1px solid #E2E8F0' }}>
@@ -862,7 +1431,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                           <td style={{ padding: '9px 12px', fontWeight: 800, color: '#0B2241', borderRight: '1px solid #E2E8F0', lineHeight: 1.32 }}>
                             {it.description}
                           </td>
-                          <td style={{ padding: '9px 8px', textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: '#1D4ED8', fontSize: '0.80rem', borderRight: '1px solid #E2E8F0' }}>
+                          <td style={{ padding: '9px 8px', textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 800, color: '#1D4ED8', fontSize: '0.80rem', borderRight: isRestock ? 'none' : '1px solid #E2E8F0' }}>
                             {it.sku}
                           </td>
                           {!isRestock && (
@@ -870,25 +1439,11 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                               <td style={{ padding: '9px 8px', textAlign: 'right', fontWeight: 700, color: '#0B2241', fontFamily: "'JetBrains Mono', monospace", borderRight: '1px solid #E2E8F0' }}>
                                 {formatBs(it.unit_price)}
                               </td>
-                              <td style={{ padding: '9px 8px', textAlign: 'right', fontWeight: 900, fontFamily: "'JetBrains Mono', monospace", color: '#0B2241', borderRight: '1px solid #E2E8F0' }}>
+                              <td style={{ padding: '9px 8px', textAlign: 'right', fontWeight: 900, fontFamily: "'JetBrains Mono', monospace", color: '#0B2241' }}>
                                 {formatBs(it.subtotal)}
                               </td>
                             </>
                           )}
-                          <td style={{ padding: '7px 6px', textAlign: 'center' }}>
-                            <span style={{
-                              display: 'inline-block',
-                              padding: '4px 10px',
-                              borderRadius: '7px',
-                              fontSize: '0.68rem',
-                              fontWeight: 900,
-                              letterSpacing: '0.03em',
-                              background: pillBg,
-                              color: pillColor
-                            }}>
-                              {getWarehouseLabel(it.warehouse_source)}
-                            </span>
-                          </td>
                         </tr>
                       );
                     })}
@@ -899,7 +1454,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                         <td style={{ padding: '10px 6px', textAlign: 'center', fontSize: '0.96rem', fontWeight: 900, color: '#0B2241' }}>
                           {computedTotalBoxes}
                         </td>
-                        <td colSpan="3" style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 900, color: '#0B2241', fontSize: '0.80rem', letterSpacing: '0.03em' }}>
+                        <td colSpan="2" style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 900, color: '#0B2241', fontSize: '0.80rem', letterSpacing: '0.03em' }}>
                           TOTAL CAJAS SOLICITADAS:
                         </td>
                         <td style={{ padding: '10px 12px', textAlign: 'center', background: '#0B2241', color: '#ffffff', fontWeight: 900, fontSize: '0.96rem' }}>
@@ -908,7 +1463,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                       </tr>
                     ) : (
                       <tr style={{ background: '#E9EEF5' }}>
-                        <td colSpan="6" style={{ padding: '11px 16px', textAlign: 'right', fontWeight: 900, color: '#0B2241', fontSize: '0.82rem', letterSpacing: '0.03em' }}>
+                        <td colSpan="5" style={{ padding: '11px 16px', textAlign: 'right', fontWeight: 900, color: '#0B2241', fontSize: '0.82rem', letterSpacing: '0.03em' }}>
                           {isQuote ? `TOTAL CAJAS (${computedTotalBoxes}) / TOTAL COTIZACIÓN:` : `TOTAL CAJAS (${computedTotalBoxes}) / TOTAL PEDIDO:`}
                         </td>
                         <td colSpan="2" style={{
@@ -1305,6 +1860,8 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                 zIndex: 1
               }} />
             </div>
+              </>
+            )}
           </div>
         </div>
       </div>

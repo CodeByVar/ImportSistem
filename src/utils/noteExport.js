@@ -13,12 +13,6 @@ function formatBs(val) {
   return num.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function getWarehouseLabel(src) {
-  if (src === 'TIENDA') return 'TIENDA';
-  if (src === 'CASA CUBANO') return 'C. CUBANO';
-  return 'ALMACÉN';
-}
-
 function formatItemQtyDisplay(it) {
   if (it.sale_mode === 'CAJA') return String(it.units_per_box || 1);
   const isDoc = /^DOC/i.test(String(it.unit_med || '').trim());
@@ -233,19 +227,17 @@ export async function renderNoteToCanvas(note) {
     ? [
         { key: 'boxes', label: 'CANT. CAJAS', w: 96, align: 'center' },
         { key: 'qty', label: 'U / CAJA', w: 92, align: 'center' },
-        { key: 'desc', label: 'DETALLE DEL PRODUCTO', w: 416, align: 'left' },
-        { key: 'sku', label: 'CÓDIGO', w: 162, align: 'center' },
-        { key: 'wh', label: 'ALISTAR EN', w: 130, align: 'center' }
+        { key: 'desc', label: 'DETALLE DEL PRODUCTO', w: 546, align: 'left' },
+        { key: 'sku', label: 'CÓDIGO', w: 162, align: 'center' }
       ]
     : [
         { key: 'boxes', label: 'CAJAS', w: 66, align: 'center' },
-        { key: 'qty', label: 'CANT. UNI.', w: 74, align: 'center' },
+        { key: 'qty', label: 'CANT. UNI.', w: 76, align: 'center' },
         { key: 'unit', label: 'UN/MED', w: 58, align: 'center' },
-        { key: 'desc', label: 'DETALLE DEL PRODUCTO', w: 266, align: 'left' },
+        { key: 'desc', label: 'DETALLE DEL PRODUCTO', w: 370, align: 'left' },
         { key: 'sku', label: 'CÓDIGO', w: 118, align: 'center' },
         { key: 'price', label: 'PRECIO (Bs)', w: 98, align: 'right' },
-        { key: 'sub', label: 'SUBTOTAL (Bs)', w: 110, align: 'right' },
-        { key: 'wh', label: 'ALISTAR EN', w: 106, align: 'center' }
+        { key: 'sub', label: 'SUBTOTAL (Bs)', w: 110, align: 'right' }
       ];
 
   const descCol = cols.find(c => c.key === 'desc');
@@ -602,17 +594,6 @@ export async function renderNoteToCanvas(note) {
         ctx.fillStyle = NAVY;
         ctx.font = '900 13px Consolas, Monaco, monospace';
         ctx.fillText(formatBs(it.subtotal), tx, midY);
-      } else if (col.key === 'wh') {
-        const bgWh = it.warehouse_source === 'TIENDA' ? '#FEF3C7' : it.warehouse_source === 'CASA CUBANO' ? '#F3E8FF' : '#DCFCE7';
-        const colWh = it.warehouse_source === 'TIENDA' ? '#92400E' : it.warehouse_source === 'CASA CUBANO' ? '#6B21A8' : '#15803D';
-        const badgeW = col.w - 18;
-        const badgeH = 24;
-        drawRoundedRect(ctx, rx + 9, y + (rowH - badgeH) / 2, badgeW, badgeH, 7);
-        ctx.fillStyle = bgWh;
-        ctx.fill();
-        ctx.fillStyle = colWh;
-        ctx.font = '900 10.5px Inter, Segoe UI, Arial, sans-serif';
-        ctx.fillText(getWarehouseLabel(it.warehouse_source), tx, midY - 0.5);
       }
 
       rx += col.w;
