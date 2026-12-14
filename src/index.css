@@ -1381,6 +1381,9 @@ h1, h2, h3, h4, .font-heading {
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
     padding: 0 !important;
     margin: 0 !important;
   }
@@ -1395,11 +1398,16 @@ h1, h2, h3, h4, .font-heading {
     padding: 0 !important;
     margin: 0 !important;
     box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
     border-radius: 0 !important;
     background: #ffffff !important;
     color: #0f172a !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+  }
+
+  body.printing-sale-note #printable-sale-note .no-print-watermark {
+    display: none !important;
   }
 
   body.printing-sale-note #printable-sale-note * {

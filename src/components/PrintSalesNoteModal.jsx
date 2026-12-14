@@ -217,7 +217,181 @@ export default function PrintSalesNoteModal({
       : (note.items || []).reduce((acc, c) => acc + (c.sale_mode === 'CAJA' ? Number(c.boxes_count || 0) : 0), 0);
 
   const handlePrint = () => {
-    window.print();
+    const sheetEl = document.getElementById('printable-sale-note');
+    if (!sheetEl) {
+      window.print();
+      return;
+    }
+
+    // Clone only the lightweight receipt DOM and strip screen-only guides/watermarks
+    // Printing via a clean isolated iframe bypasses the heavy SPA DOM, Tailwind 200KB CSS,
+    // backdrop-filter blur (which forces Chrome to rasterize pages into huge 30MB+ bitmaps),
+    // and Google Fonts embedding — making Chrome Print Preview instant and EPSON spooling ultra-light!
+    const clone = sheetEl.cloneNode(true);
+    clone.querySelectorAll('.no-print, .no-print-watermark').forEach((el) => el.remove());
+
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      try {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      } catch {
+        // ignore
+      }
+    };
+
+    try {
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!doc) {
+        cleanup();
+        window.print();
+        return;
+      }
+
+      const safeTitle = String(note.note_code || 'Nota').replace(/[<>&"]/g, '');
+      const baseFontSizePx = (16 * effectivePrintZoom).toFixed(2);
+      const scaledCellPadY = Math.max(1.2, 2.5 * effectivePrintZoom).toFixed(1);
+      const letterheadLightCss = isLetterhead
+        ? `
+          html { font-size: ${baseFontSizePx}px; }
+          body { color: #000000; background: #ffffff; font-family: Arial, Helvetica, sans-serif; }
+          /* Pure vector crisp print for EPSON/inkjet: strip heavy gray zebra fills that slow down printhead passes */
+          tbody tr { background: #ffffff !important; }
+          thead tr { background: #ffffff !important; }
+          td, th { color: #000000 !important; padding-top: ${scaledCellPadY}px !important; padding-bottom: ${scaledCellPadY}px !important; }
+          table, th, td { border-color: #111111 !important; }
+          .lh-code-badge { background: #ffffff !important; color: #000000 !important; border: 1.5px solid #000000 !important; }
+          .lh-status-cell { background: #ffffff !important; color: #000000 !important; font-weight: 900 !important; }
+        `
+        : `
+          html { font-size: 16px; }
+          body { color: #0B2241; background: #ffffff; font-family: Arial, Helvetica, sans-serif; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          ${scale !== 100 ? `#printable-sale-note { zoom: ${(scale / 100).toFixed(3)}; }` : ''}
+        `;
+
+      const htmlString = `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <base href="${window.location.origin}/" />
+  <title>${safeTitle} - Importadora Rivero</title>
+  <style>
+    @page {
+      size: letter portrait;
+      margin: ${activeMargins.top}cm ${activeMargins.right}cm ${activeMargins.bottom}cm ${activeMargins.left}cm;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+      box-shadow: none !important;
+      text-shadow: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      filter: none !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff !important;
+    }
+    ${letterheadLightCss}
+    #printable-sale-note {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      transform: none !important;
+      border-radius: 0 !important;
+      overflow: visible !important;
+      background: #ffffff !important;
+      font-family: Arial, Helvetica, sans-serif !important;
+    }
+    .letterhead-print-body {
+      padding: 0 !important;
+    }
+    .no-print, .no-print-watermark {
+      display: none !important;
+    }
+    table {
+      border-collapse: collapse;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr, .print-avoid-break {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
+    svg {
+      display: inline-block;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>${clone.outerHTML}</body>
+</html>`;
+
+      doc.open();
+      doc.write(htmlString);
+      doc.close();
+
+      const triggerPrint = () => {
+        try {
+          const win = iframe.contentWindow;
+          if (!win) {
+            cleanup();
+            window.print();
+            return;
+          }
+          win.addEventListener('afterprint', cleanup, { once: true });
+          win.focus();
+          win.print();
+          // Fallback cleanup in case afterprint doesn't fire on some mobile/older browsers
+          setTimeout(cleanup, 60000);
+        } catch {
+          cleanup();
+          window.print();
+        }
+      };
+
+      // If blank sheet has logo image, wait briefly for it (usually already in browser cache -> instant)
+      const imgs = Array.from(doc.images || []);
+      if (imgs.length === 0 || imgs.every((img) => img.complete)) {
+        requestAnimationFrame(() => requestAnimationFrame(triggerPrint));
+      } else {
+        let fired = false;
+        const done = () => {
+          if (fired) return;
+          fired = true;
+          triggerPrint();
+        };
+        let remaining = imgs.filter((img) => !img.complete).length;
+        imgs.forEach((img) => {
+          if (!img.complete) {
+            const step = () => {
+              remaining -= 1;
+              if (remaining <= 0) done();
+            };
+            img.addEventListener('load', step, { once: true });
+            img.addEventListener('error', step, { once: true });
+          }
+        });
+        setTimeout(done, 400);
+      }
+    } catch {
+      cleanup();
+      window.print();
+    }
   };
 
   const getWhatsAppDirectUrl = (captionText = '') => {
@@ -960,7 +1134,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                         <span style={{ fontWeight: 800, color: '#334155', fontSize: '0.64rem' }}>
                           {isRestock ? 'GUÍA N°:' : isQuote ? 'COTIZ. N°:' : 'CÓDIGO:'}
                         </span>
-                        <span style={{
+                        <span className="lh-code-badge" style={{
                           fontWeight: 900,
                           color: '#991B1B',
                           background: '#FEE2E2',
@@ -1186,7 +1360,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                         <td style={{ width: '78px', padding: '3px 7px', fontWeight: 900, background: '#F1F5F9', borderRight: '1.5px solid #1E293B' }}>
                           ESTADO
                         </td>
-                        <td style={{
+                        <td className="lh-status-cell" style={{
                           padding: '3px 8px',
                           textAlign: 'center',
                           fontWeight: 900,
@@ -1241,8 +1415,8 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               </div>
             ) : (
               <>
-            {/* Subtle diagonal corporate watermark ribbons */}
-            <div style={{
+            {/* Subtle diagonal corporate watermark ribbons (screen-only; hidden on print to avoid full-page rasterization) */}
+            <div className="no-print-watermark" style={{
               position: 'absolute',
               inset: 0,
               pointerEvents: 'none',
