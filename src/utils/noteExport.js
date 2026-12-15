@@ -5,7 +5,6 @@
 const NAVY = '#0B2241';
 const ORANGE = '#FF8C00';
 const GOLD_BAR = '#F59E0B';
-const ICE_BG = '#F4F7FA';
 const BORDER_GRAY = '#CBD5E1';
 
 function formatBs(val) {
@@ -211,7 +210,10 @@ export async function renderNoteToCanvas(note) {
     ? Number(note.total_boxes)
     : items.reduce((acc, c) => acc + (c.sale_mode === 'CAJA' ? Number(c.boxes_count || 0) : 0), 0);
 
-  const logoImg = await loadImage('/logo-importadora-rivero.png');
+  const [logoImg, watermarkImg] = await Promise.all([
+    loadImage('/logo-importadora-rivero.png'),
+    loadImage('/fondo-hoja-watermark.jpg')
+  ]);
 
   // Logical width: 960px, rendered at 2x Retina (1920px wide)
   const W = 960;
@@ -272,6 +274,14 @@ export async function renderNoteToCanvas(note) {
   // Pure white base
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
+
+  // Soft centered Rivero watermark (pre-faded 35 KB asset)
+  if (watermarkImg) {
+    const wmSize = Math.min(500, Math.round(W * 0.54), Math.round((H - footerBarH) * 0.72));
+    const wmX = Math.round((W - wmSize) / 2);
+    const wmY = Math.round((H - footerBarH - wmSize) / 2);
+    ctx.drawImage(watermarkImg, wmX, wmY, wmSize, wmSize);
+  }
 
   // Subtle geometric diagonal ribbons (like reference corporate design)
   ctx.save();
@@ -419,7 +429,7 @@ export async function renderNoteToCanvas(note) {
 
   // ==================== 2. TARJETA REDONDEADA DE METADATOS ====================
   drawRoundedRect(ctx, PAD, y, CONTENT_W, metaH, 12);
-  ctx.fillStyle = ICE_BG;
+  ctx.fillStyle = 'rgba(244, 247, 250, 0.78)';
   ctx.fill();
   ctx.strokeStyle = BORDER_GRAY;
   ctx.lineWidth = 1.4;
@@ -535,11 +545,13 @@ export async function renderNoteToCanvas(note) {
   ctx.textAlign = 'left';
   y += tableHeaderH;
 
-  // Body rows
+  // Body rows (transparent even rows + soft translucent odd rows so centered watermark shines softly through)
   itemMetrics.forEach(({ it, lines, rowH }, idx) => {
     const isBox = it.sale_mode === 'CAJA';
-    ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#F8FAFC';
-    ctx.fillRect(PAD, y, CONTENT_W, rowH);
+    if (idx % 2 !== 0) {
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.50)';
+      ctx.fillRect(PAD, y, CONTENT_W, rowH);
+    }
 
     ctx.strokeStyle = '#E2E8F0';
     ctx.lineWidth = 1;
@@ -653,7 +665,7 @@ export async function renderNoteToCanvas(note) {
 
   // Left card shell
   drawRoundedRect(ctx, PAD, y, leftCardW, bottomBoxH, 12);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.fill();
   ctx.strokeStyle = BORDER_GRAY;
   ctx.lineWidth = 1.4;
@@ -742,7 +754,7 @@ export async function renderNoteToCanvas(note) {
   drawRoundedRect(ctx, rightCardX, y, rightCardW, bottomBoxH, 12);
   ctx.clip();
 
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.80)';
   ctx.fillRect(rightCardX, y, rightCardW, bottomBoxH);
 
   // Navy header bar of right card

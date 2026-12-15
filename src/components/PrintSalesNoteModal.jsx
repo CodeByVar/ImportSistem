@@ -1415,6 +1415,32 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
               </div>
             ) : (
               <>
+            {/* Marca de agua suave y difuminada al centro (SOLO en Hoja en Blanco — 35 KB para impresión liviana) */}
+            <div style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 0,
+              overflow: 'hidden'
+            }}>
+              <img
+                src="/fondo-hoja-watermark.jpg"
+                alt=""
+                style={{
+                  width: '490px',
+                  maxWidth: '64%',
+                  maxHeight: '78%',
+                  height: 'auto',
+                  objectFit: 'contain',
+                  display: 'block',
+                  userSelect: 'none'
+                }}
+              />
+            </div>
+
             {/* Subtle diagonal corporate watermark ribbons (screen-only; hidden on print to avoid full-page rasterization) */}
             <div className="no-print-watermark" style={{
               position: 'absolute',
@@ -1547,7 +1573,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
 
               {/* 2. TARJETA REDONDEADA DE METADATOS (CLIENTE / DESTINO Y FECHAS CON ÍCONOS NAVY) */}
               <div style={{
-                background: '#F4F7FA',
+                background: 'rgba(244, 247, 250, 0.78)',
                 border: '1.5px solid #CBD5E1',
                 borderRadius: '12px',
                 padding: '12px 16px',
@@ -1665,7 +1691,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                 overflow: 'hidden',
                 border: '1.5px solid #CBD5E1',
                 marginBottom: '16px',
-                background: '#ffffff'
+                background: 'transparent'
               }}>
                 <table style={{
                   width: '100%',
@@ -1694,7 +1720,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                   <tbody>
                     {(note.items || []).map((it, idx) => {
                       const isBox = it.sale_mode === 'CAJA';
-                      const bg = idx % 2 === 0 ? '#ffffff' : '#F8FAFC';
+                      const bg = idx % 2 === 0 ? 'transparent' : 'rgba(248, 250, 252, 0.50)';
 
                       return (
                         <tr key={it.id || idx} style={{ background: bg, borderBottom: '1px solid #E2E8F0' }}>
@@ -1778,7 +1804,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     border: '1.5px solid #CBD5E1',
                     borderRadius: '12px',
                     padding: '12px 16px',
-                    background: '#ffffff'
+                    background: 'rgba(255, 255, 255, 0.78)'
                   }}>
                     <div style={{
                       display: 'flex',
@@ -1811,7 +1837,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     border: '1.5px solid #0B2241',
                     borderRadius: '12px',
                     overflow: 'hidden',
-                    background: '#ffffff',
+                    background: 'rgba(255, 255, 255, 0.80)',
                     display: 'flex',
                     flexDirection: 'column'
                   }}>
@@ -1858,7 +1884,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     border: '1.5px solid #CBD5E1',
                     borderRadius: '12px',
                     padding: '12px 16px',
-                    background: '#ffffff'
+                    background: 'rgba(255, 255, 255, 0.78)'
                   }}>
                     <div style={{
                       display: 'flex',
@@ -1898,7 +1924,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     border: '1.5px solid #0B2241',
                     borderRadius: '12px',
                     overflow: 'hidden',
-                    background: '#ffffff',
+                    background: 'rgba(255, 255, 255, 0.80)',
                     display: 'flex',
                     flexDirection: 'column'
                   }}>
@@ -1961,7 +1987,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     border: '1.5px solid #CBD5E1',
                     borderRadius: '12px',
                     padding: '12px 15px',
-                    background: '#ffffff'
+                    background: 'rgba(255, 255, 255, 0.78)'
                   }}>
                     <div style={{
                       display: 'flex',
@@ -2021,7 +2047,7 @@ _Gracias por su preferencia. Importadora Rivero - Simplificamos tu esfuerzo._`;
                     border: '1.5px solid #0B2241',
                     borderRadius: '12px',
                     overflow: 'hidden',
-                    background: '#ffffff',
+                    background: 'rgba(255, 255, 255, 0.80)',
                     display: 'flex',
                     flexDirection: 'column'
                   }}>
