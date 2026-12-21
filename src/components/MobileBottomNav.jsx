@@ -102,30 +102,34 @@ export default function MobileBottomNav({
 
   return (
     <>
+      <div
+        className="sm:hidden no-print fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3.5 pt-1 flex justify-center mobile-bottom-nav-wrap"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
       <nav
         aria-label="Navegación móvil"
-        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/98 backdrop-blur-lg border-t border-slate-200/90 dark:border-slate-800/90 px-1.5 py-1.5 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] dark:shadow-[0_-8px_30px_rgba(0,0,0,0.5)] select-none safe-area-pb transition-colors mobile-bottom-nav"
+        className="pointer-events-auto w-full max-w-md rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 px-2.5 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_12px_34px_rgba(0,0,0,0.65)] select-none transition-all mobile-bottom-nav"
       >
-        <div className="flex items-center justify-between w-full max-w-md mx-auto gap-0.5">
+        <div className="flex items-center justify-between w-full gap-0.5">
           {/* 1. MENÚ DESPLEGABLE (Lado Izquierdo — todas las páginas y herramientas del rol) */}
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
             aria-label="Abrir menú de opciones"
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer relative ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-full transition-all cursor-pointer relative ${
               isDrawerOpen || isActiveTabInsideMenu
                 ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
-            <div className={`p-1 rounded-lg relative ${
+            <div className={`p-1 rounded-full relative ${
               isDrawerOpen || isActiveTabInsideMenu
                 ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]'
                 : ''
             }`}>
               <Menu size={20} strokeWidth={isDrawerOpen || isActiveTabInsideMenu ? 2.5 : 2} />
               {isActiveTabInsideMenu && (
-                <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-[#FF8C00] ring-2 ring-white dark:ring-slate-950" />
+                <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-[#FF8C00] ring-2 ring-white dark:ring-slate-900" />
               )}
             </div>
             <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Menú</span>
@@ -136,13 +140,13 @@ export default function MobileBottomNav({
             <button
               type="button"
               onClick={() => setActiveTab('notes')}
-              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-full transition-all cursor-pointer ${
                 activeTab === 'notes'
                   ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <div className={`p-1 rounded-lg ${activeTab === 'notes' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
+              <div className={`p-1 rounded-full ${activeTab === 'notes' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
                 <ClipboardList size={19} strokeWidth={activeTab === 'notes' ? 2.5 : 1.8} />
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Entregas</span>
@@ -169,13 +173,13 @@ export default function MobileBottomNav({
             <button
               type="button"
               onClick={() => setActiveTab('inventory')}
-              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-full transition-all cursor-pointer ${
                 activeTab === 'inventory'
                   ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <div className={`p-1 rounded-lg ${activeTab === 'inventory' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
+              <div className={`p-1 rounded-full ${activeTab === 'inventory' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
                 <Package size={19} strokeWidth={activeTab === 'inventory' ? 2.5 : 1.8} />
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Stock</span>
@@ -184,13 +188,13 @@ export default function MobileBottomNav({
             <button
               type="button"
               onClick={() => setActiveTab('weekly')}
-              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-full transition-all cursor-pointer ${
                 activeTab === 'weekly'
                   ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <div className={`p-1 rounded-lg ${activeTab === 'weekly' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
+              <div className={`p-1 rounded-full ${activeTab === 'weekly' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
                 <CalendarDays size={19} strokeWidth={activeTab === 'weekly' ? 2.5 : 1.8} />
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Reportes</span>
@@ -202,13 +206,13 @@ export default function MobileBottomNav({
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-full transition-all cursor-pointer ${
                 activeTab === 'dashboard'
                   ? 'text-[#FF8C00] dark:text-[#FFC107] font-extrabold'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <div className={`p-1 rounded-lg ${activeTab === 'dashboard' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
+              <div className={`p-1 rounded-full ${activeTab === 'dashboard' ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#FF8C00] dark:text-[#FFC107]' : ''}`}>
                 <LayoutDashboard size={19} strokeWidth={activeTab === 'dashboard' ? 2.5 : 1.8} />
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Dashboard</span>
@@ -217,9 +221,9 @@ export default function MobileBottomNav({
             <button
               type="button"
               onClick={onOpenCustomers}
-              className="flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl text-slate-500 hover:text-[#FF8C00] dark:text-slate-400 dark:hover:text-[#FFC107] transition-all cursor-pointer"
+              className="flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-full text-slate-500 hover:text-[#FF8C00] dark:text-slate-400 dark:hover:text-[#FFC107] transition-all cursor-pointer"
             >
-              <div className="p-1 rounded-lg">
+              <div className="p-1 rounded-full">
                 <Users size={19} strokeWidth={1.9} />
               </div>
               <span className="text-[10px] mt-0.5 tracking-tight font-bold truncate w-full text-center">Clientes</span>
@@ -227,6 +231,7 @@ export default function MobileBottomNav({
           ) : null}
         </div>
       </nav>
+      </div>
 
       {/* MENÚ DESPLEGABLE LATERAL IZQUIERDO (Portal para que nunca se recorte en celular) */}
       {isDrawerOpen && createPortal(

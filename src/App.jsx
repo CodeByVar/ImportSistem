@@ -348,7 +348,7 @@ export default function App() {
         </div>
 
         {/* 3. SCROLLABLE MIDDLE CONTENT (SOLO ESTO SE MUEVE CON EL SCROLL - ESTILO DRIVE) */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden pt-1 pb-24 sm:pb-6 scroll-smooth">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pt-1 pb-28 sm:pb-6 scroll-smooth">
           <main className="bg-white dark:bg-[#1E1E1E] rounded-2xl sm:rounded-3xl p-3 sm:p-6 lg:p-8 shadow-[0_10px_35px_rgba(0,0,0,0.04)] dark:shadow-[0_10px_35px_rgba(0,0,0,0.45)] border border-slate-200/80 dark:border-[#2E2E2E] transition-all mb-4 landscape-main-card">
             {activeTab === 'dashboard' && (
               <ModernDashboard

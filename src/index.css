@@ -747,6 +747,10 @@ h1, h2, h3, h4, .font-heading {
     height: 2.1rem !important;
   }
 
+  .mobile-bottom-nav-wrap {
+    padding-bottom: 0.35rem !important;
+  }
+
   .mobile-bottom-nav {
     padding-top: 0.2rem !important;
     padding-bottom: 0.2rem !important;
