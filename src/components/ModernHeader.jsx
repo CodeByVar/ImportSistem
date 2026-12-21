@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Sun,
   Moon,
-  Lock,
   X,
   Truck,
   AlertCircle,
@@ -53,8 +52,7 @@ export default function ModernHeader({
   currentUser,
   products = [],
   onUpdateCurrentUser,
-  onOpenUsersModal,
-  onLogout
+  onOpenUsersModal
 }) {
   // Modals state
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -474,18 +472,6 @@ export default function ModernHeader({
             </div>
             <ChevronDown size={13} className="text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 shrink-0 transition-transform group-hover:translate-y-0.5 hidden sm:block" />
           </div>
-
-          {/* Lock Terminal / Logout Button */}
-          {onLogout && (
-            <button 
-              type="button"
-              title="Bloquear terminal / Cerrar sesión"
-              onClick={onLogout}
-              className="landscape-header-btn w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] rounded-full bg-slate-50 dark:bg-slate-800 border-2 border-slate-200/90 dark:border-slate-700 flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:border-rose-400/50 transition-colors cursor-pointer shadow-2xs"
-            >
-              <Lock size={14} strokeWidth={2.2} />
-            </button>
-          )}
         </div>
       </header>
 

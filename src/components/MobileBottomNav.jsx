@@ -21,12 +21,12 @@ import {
 import { getPermissions } from '../config/permissions';
 
 const ALL_MENU_TABS = [
-  { key: 'dashboard',  label: 'General / Dashboard',         desc: 'Resumen general e indicadores',     icon: LayoutDashboard },
-  { key: 'notes',      label: 'Entregas & Notas de Venta',   desc: 'Orden del día, ventas y cobros',    icon: ClipboardList },
-  { key: 'inventory',  label: 'Stock & Inventario',          desc: 'Catálogo, precios y disponibilidad', icon: Package },
-  { key: 'weekly',     label: 'Reportes & Resumen Semanal',  desc: 'Ventas semanales y balances',       icon: CalendarDays },
-  { key: 'movements',  label: 'Kardex / Movimientos',        desc: 'Entradas, salidas y ajustes',       icon: History },
-  { key: 'containers', label: 'Embarques & Contenedores',    desc: 'Camiones en tránsito y reservas',   icon: Ship }
+  { key: 'dashboard',  label: 'General / Dashboard',         desc: 'Resumen general e indicadores',     icon: LayoutDashboard, badgeCls: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300' },
+  { key: 'notes',      label: 'Entregas & Notas de Venta',   desc: 'Orden del día, ventas y cobros',    icon: ClipboardList,   badgeCls: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' },
+  { key: 'inventory',  label: 'Stock & Inventario',          desc: 'Catálogo, precios y disponibilidad', icon: Package,         badgeCls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' },
+  { key: 'weekly',     label: 'Reportes & Resumen Semanal',  desc: 'Ventas semanales y balances',       icon: CalendarDays,    badgeCls: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300' },
+  { key: 'movements',  label: 'Kardex / Movimientos',        desc: 'Entradas, salidas y ajustes',       icon: History,         badgeCls: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300' },
+  { key: 'containers', label: 'Embarques & Contenedores',    desc: 'Camiones en tránsito y reservas',   icon: Ship,            badgeCls: 'bg-teal-100 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300' }
 ];
 
 function getRoleLabel(role) {
@@ -233,10 +233,14 @@ export default function MobileBottomNav({
       </nav>
       </div>
 
-      {/* MENÚ DESPLEGABLE LATERAL IZQUIERDO (Portal para que nunca se recorte en celular) */}
+      {/* MENÚ DESPLEGABLE FLOTANTE MODERNO (Portal para que nunca se recorte en celular) */}
       {isDrawerOpen && createPortal(
         <div
-          className="sm:hidden fixed inset-0 z-[9998] flex"
+          className="sm:hidden fixed inset-0 z-[9998] flex p-2.5"
+          style={{
+            paddingTop: 'max(0.65rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom))'
+          }}
           role="dialog"
           aria-modal="true"
           aria-label="Menú principal de navegación"
@@ -244,55 +248,75 @@ export default function MobileBottomNav({
           {/* Fondo semitransparente con blur */}
           <div
             onClick={() => setIsDrawerOpen(false)}
-            className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-sm transition-opacity"
           />
 
-          {/* Panel lateral izquierdo */}
-          <aside className="relative z-10 w-[82vw] max-w-[310px] h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
-            {/* Cabecera del Usuario Activo */}
-            <div className="px-4 pt-4 pb-3.5 bg-gradient-to-br from-[#0B2241] to-[#132F57] text-white flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                {currentUser?.avatar_url ? (
-                  <img
-                    src={currentUser.avatar_url}
-                    alt={currentUser.name}
-                    className="w-10 h-10 rounded-full object-cover border-2 border-[#FF8C00] shrink-0"
-                  />
-                ) : (
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center font-black text-sm text-white border-2 border-[#FF8C00] shrink-0"
-                    style={{ background: currentUser?.avatar_color || '#FF8C00' }}
-                  >
-                    {getInitials(currentUser?.name)}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="text-sm font-black truncate leading-tight">
+          {/* Tarjeta flotante redondeada lateral izquierda */}
+          <aside className="mobile-drawer-enter relative z-10 w-[84vw] max-w-[325px] h-full rounded-[28px] bg-white/95 dark:bg-[#0F172A]/96 backdrop-blur-2xl border border-slate-200/85 dark:border-slate-700/75 shadow-[0_24px_60px_rgba(15,23,42,0.38)] flex flex-col overflow-hidden">
+            {/* Cabecera Hero Ejecutiva Navy + Brillo Naranja Rivero */}
+            <div className="relative overflow-hidden px-4 pt-3.5 pb-4 bg-gradient-to-br from-[#071933] via-[#0B2241] to-[#163663] text-white shrink-0">
+              <div className="pointer-events-none absolute -right-8 -top-8 w-28 h-28 rounded-full bg-[#FF8C00]/25 blur-2xl" />
+              <div className="pointer-events-none absolute -left-8 -bottom-10 w-24 h-24 rounded-full bg-sky-400/15 blur-2xl" />
+
+              {/* Micro-cabecera de marca + botón cerrar */}
+              <div className="relative z-10 flex items-center justify-between mb-3">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-300/90">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF8C00]" />
+                  Importadora Rivero
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsDrawerOpen(false)}
+                  className="w-8 h-8 rounded-full bg-white/12 hover:bg-white/22 active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer shrink-0 border border-white/15"
+                  aria-label="Cerrar menú"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Perfil del usuario */}
+              <div className="relative z-10 flex items-center gap-3 min-w-0">
+                <div className="relative shrink-0">
+                  {currentUser?.avatar_url ? (
+                    <img
+                      src={currentUser.avatar_url}
+                      alt={currentUser.name}
+                      className="w-11 h-11 rounded-2xl object-cover border-2 border-[#FF8C00] shadow-md"
+                    />
+                  ) : (
+                    <div
+                      className="w-11 h-11 rounded-2xl flex items-center justify-center font-black text-sm text-white border-2 border-[#FF8C00] shadow-md"
+                      style={{ background: currentUser?.avatar_color || '#FF8C00' }}
+                    >
+                      {getInitials(currentUser?.name)}
+                    </div>
+                  )}
+                  <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#0B2241]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-black text-white truncate leading-tight">
                     {currentUser?.name || 'Usuario'}
                   </div>
-                  <div className="text-[11px] font-bold text-amber-300 truncate mt-0.5">
+                  <span className="inline-flex items-center mt-1 px-2 py-0.5 rounded-full bg-[#FF8C00]/20 border border-[#FF8C00]/45 text-[10px] font-extrabold text-amber-300 tracking-wide">
                     {getRoleLabel(currentUser?.role)}
-                  </div>
+                  </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsDrawerOpen(false)}
-                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
-                aria-label="Cerrar menú"
-              >
-                <X size={18} />
-              </button>
             </div>
 
             {/* Contenido desplazable del menú */}
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
               {/* Sección 1: Páginas del sistema según rol */}
               <div>
-                <div className="px-2 mb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Páginas disponibles ({allowedMenuTabs.length})
+                <div className="px-2 mb-2 flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                    Navegación
+                  </span>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                    {allowedMenuTabs.length} vistas
+                  </span>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   {allowedMenuTabs.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeTab === item.key;
@@ -301,26 +325,30 @@ export default function MobileBottomNav({
                         key={item.key}
                         type="button"
                         onClick={() => handleSelectTab(item.key)}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                        className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-2xl text-left transition-all active:scale-[0.98] cursor-pointer ${
                           isActive
-                            ? 'bg-[#FF8C00]/15 dark:bg-[#FF8C00]/20 text-[#C25E00] dark:text-[#FFC107] border border-[#FF8C00]/40 font-black shadow-2xs'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent font-bold'
+                            ? 'bg-gradient-to-r from-[#FF8C00] to-[#F59E0B] text-[#0D0D0D] font-black shadow-[0_6px_18px_rgba(255,140,0,0.32)]'
+                            : 'bg-slate-50/70 dark:bg-slate-800/45 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-700/50 font-bold'
                         }`}
                       >
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform ${
                           isActive
-                            ? 'bg-[#FF8C00] text-[#0D0D0D]'
-                            : 'bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400'
+                            ? 'bg-black/15 text-[#0D0D0D]'
+                            : item.badgeCls
                         }`}>
-                          <Icon size={17} strokeWidth={isActive ? 2.4 : 1.9} />
+                          <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs leading-tight truncate">{item.label}</div>
-                          <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                          <div className={`text-[12.5px] leading-tight truncate ${isActive ? 'text-[#0D0D0D] font-black' : ''}`}>
+                            {item.label}
+                          </div>
+                          <div className={`text-[10.5px] truncate mt-0.5 ${
+                            isActive ? 'text-[#0D0D0D]/75 font-bold' : 'text-slate-400 dark:text-slate-400 font-medium'
+                          }`}>
                             {item.desc}
                           </div>
                         </div>
-                        <ChevronRight size={14} className={isActive ? 'text-[#FF8C00] shrink-0' : 'text-slate-300 dark:text-slate-600 shrink-0'} />
+                        <ChevronRight size={15} className={isActive ? 'text-[#0D0D0D] shrink-0' : 'text-slate-300 dark:text-slate-600 shrink-0'} />
                       </button>
                     );
                   })}
@@ -330,22 +358,22 @@ export default function MobileBottomNav({
               {/* Sección 2: Herramientas & Módulos rápidos */}
               {(perms.showCustomers || perms.showUsersModal || perms.showImporter) && (
                 <div>
-                  <div className="px-2 mb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <div className="px-2 mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
                     Gestión y Herramientas
                   </div>
-                  <div className="space-y-1">
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/75 dark:border-slate-800/80 p-1.5 space-y-1">
                     {perms.showCustomers && onOpenCustomers && (
                       <button
                         type="button"
                         onClick={() => handleAction(onOpenCustomers)}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 font-bold transition-all cursor-pointer"
+                        className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-[0.98] font-bold transition-all cursor-pointer"
                       >
-                        <div className="w-8 h-8 rounded-lg bg-cyan-50 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-sky-600 text-white shadow-xs flex items-center justify-center shrink-0">
                           <Users size={17} />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs leading-tight truncate">Cartera de Clientes</div>
-                          <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                          <div className="text-[12.5px] leading-tight truncate">Cartera de Clientes</div>
+                          <div className="text-[10.5px] font-medium text-slate-400 dark:text-slate-400 truncate mt-0.5">
                             Directorio, saldos y cuentas por cobrar
                           </div>
                         </div>
@@ -357,14 +385,14 @@ export default function MobileBottomNav({
                       <button
                         type="button"
                         onClick={() => handleAction(onOpenUsersModal)}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 font-bold transition-all cursor-pointer"
+                        className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-[0.98] font-bold transition-all cursor-pointer"
                       >
-                        <div className="w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FF8C00] to-amber-500 text-white shadow-xs flex items-center justify-center shrink-0">
                           <ShieldCheck size={17} />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs leading-tight truncate">Usuarios & Roles</div>
-                          <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                          <div className="text-[12.5px] leading-tight truncate">Usuarios & Roles</div>
+                          <div className="text-[10.5px] font-medium text-slate-400 dark:text-slate-400 truncate mt-0.5">
                             Trabajadores, PINs y permisos
                           </div>
                         </div>
@@ -376,14 +404,14 @@ export default function MobileBottomNav({
                       <button
                         type="button"
                         onClick={() => handleAction(onOpenImporter)}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 font-bold transition-all cursor-pointer"
+                        className="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-[0.98] font-bold transition-all cursor-pointer"
                       >
-                        <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xs flex items-center justify-center shrink-0">
                           <Sliders size={17} />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs leading-tight truncate">Importador Excel / Sheets</div>
-                          <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                          <div className="text-[12.5px] leading-tight truncate">Importador Excel / Sheets</div>
+                          <div className="text-[10.5px] font-medium text-slate-400 dark:text-slate-400 truncate mt-0.5">
                             Cargar catálogos y listas de precios
                           </div>
                         </div>
@@ -395,26 +423,26 @@ export default function MobileBottomNav({
               )}
             </div>
 
-            {/* Pie del menú: Tema y Bloquear / Salir */}
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex items-center gap-2 shrink-0 safe-area-pb">
+            {/* Pie flotante con botones píldora: Tema y Salir */}
+            <div className="p-3 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-50/90 dark:bg-slate-900/90 flex items-center gap-2 shrink-0">
               {toggleTheme && (
                 <button
                   type="button"
                   onClick={() => handleAction(toggleTheme)}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-2.5 px-3 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-transform cursor-pointer"
                 >
-                  {theme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-slate-600" />}
-                  <span>{theme === 'dark' ? 'Modo Claro' : 'Modo Oscuro'}</span>
+                  {theme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-indigo-500" />}
+                  <span>{theme === 'dark' ? 'Claro' : 'Oscuro'}</span>
                 </button>
               )}
               {onLogout && (
                 <button
                   type="button"
                   onClick={() => handleAction(onLogout)}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-2.5 px-3 rounded-full bg-rose-500/12 dark:bg-rose-500/20 border border-rose-300/80 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
                 >
                   <LogOut size={15} />
-                  <span>Bloquear / Salir</span>
+                  <span>Salir</span>
                 </button>
               )}
             </div>
