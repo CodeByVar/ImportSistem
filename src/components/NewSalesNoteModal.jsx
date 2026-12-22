@@ -393,7 +393,7 @@ function isDozenUnit(u) {
 function getRowEffectiveQty(it) {
   if (!it) return 0;
   if (it.sale_mode === 'CAJA') {
-    const b = Math.max(0, parseInt(it.boxes_count || 0, 10));
+    const b = Math.max(0, parseFloat(it.boxes_count || 0) || 0);
     const u = Math.max(1, parseFloat(it.units_per_box || 1));
     return Math.round(b * u * 10000) / 10000;
   }
@@ -827,6 +827,9 @@ export default function NewSalesNoteModal({
       const upb = prod.units_per_box || 1;
       const prodIsDozen = isDozenUnit(prod.unit);
       const safeMode = (!prodIsDozen && entry.sale_mode === 'UNIDAD_SUELTA') ? 'UNIDAD' : entry.sale_mode;
+      const cleanBoxes = safeMode === 'CAJA'
+        ? Math.max(0.01, Math.round((parseFloat(entry.boxes_count || 1) || 1) * 100) / 100)
+        : 1;
       return {
         id: baseTs + idx + Math.random(),
         product_id: prod.id,
@@ -834,9 +837,9 @@ export default function NewSalesNoteModal({
         description: prod.name,
         unit_med: prod.unit || 'UNI',
         sale_mode: safeMode,
-        boxes_count: safeMode === 'CAJA' ? Math.max(1, parseInt(entry.boxes_count || 1, 10)) : 1,
+        boxes_count: cleanBoxes,
         units_per_box: upb,
-        quantity: safeMode === 'CAJA' ? Math.max(1, parseInt(entry.boxes_count || 1, 10)) * upb : (entry.quantity || 1),
+        quantity: safeMode === 'CAJA' ? Math.round(cleanBoxes * upb * 10000) / 10000 : (entry.quantity || 1),
         pieces_count: safeMode === 'UNIDAD_SUELTA' ? (entry.pieces_count || 6) : 6,
         unit_price: isRestockMode ? 0 : (entry.unit_price ?? ''),
         price_type: entry.price_type || 'caja',
@@ -873,7 +876,7 @@ export default function NewSalesNoteModal({
         .map(it => {
           if (it.id !== targetRowId) return it;
           if (it.sale_mode === 'CAJA' && src.sale_mode === 'CAJA') {
-            const combinedBoxes = Math.max(1, parseInt(it.boxes_count || 0, 10) + parseInt(src.boxes_count || 0, 10));
+            const combinedBoxes = Math.max(0.01, Math.round(((parseFloat(it.boxes_count || 0) || 0) + (parseFloat(src.boxes_count || 0) || 0)) * 100) / 100);
             return { ...it, boxes_count: combinedBoxes };
           }
           if (it.sale_mode === 'UNIDAD_SUELTA' && src.sale_mode === 'UNIDAD_SUELTA') {
@@ -1229,7 +1232,7 @@ export default function NewSalesNoteModal({
     const price = parseFloat(it.unit_price) || 0;
     const effQty = getRowEffectiveQty(it);
     if (isBox) {
-      totalBoxes += Math.max(0, parseInt(it.boxes_count || 0, 10));
+      totalBoxes = Math.round((totalBoxes + Math.max(0, parseFloat(it.boxes_count || 0) || 0)) * 100) / 100;
     }
     totalUnits = Math.round((totalUnits + effQty) * 10000) / 10000;
     totalAmount = Math.round((totalAmount + effQty * price) * 100) / 100;
@@ -1259,9 +1262,9 @@ export default function NewSalesNoteModal({
     return map;
   }, [noteToEdit, isRestockMode, isQuoteMode, originalEditItems]);
 
-  // Smart Stock Validation: Valida contra Stock LIBRE de Almacén (Físico - Apartado en entregas pendientes)
+  // Smart Stock Validation: Valida estrictamente contra Stock LIBRE de Almacén (Ventas del Día Y Reposición a Tienda)
   const { stockShortages, shortageByProductId } = useMemo(() => {
-    if (isRestockMode || dispatchChannel === 'VENTA_RAPIDA_TIENDA') {
+    if (isQuoteMode || dispatchChannel === 'VENTA_RAPIDA_TIENDA') {
       return { stockShortages: [], shortageByProductId: {} };
     }
 
@@ -1270,7 +1273,7 @@ export default function NewSalesNoteModal({
 
     for (const it of items) {
       if (!it.product_id) continue;
-      if (String(it.warehouse_source || 'ALMACEN').toUpperCase() === 'TIENDA') continue;
+      if (!isRestockMode && String(it.warehouse_source || 'ALMACEN').toUpperCase() === 'TIENDA') continue;
       const qtyUnits = getRowEffectiveQty(it);
       requestedMap.set(it.product_id, Math.round(((requestedMap.get(it.product_id) || 0) + qtyUnits) * 10000) / 10000);
       if (!metaMap.has(it.product_id)) {
@@ -1290,7 +1293,7 @@ export default function NewSalesNoteModal({
           physical: Math.max(0, rawStock),
           committed: otherCommitted,
           available: availFree,
-          units_per_box: parseInt(it.units_per_box || prodFromCatalog?.units_per_box || 1, 10)
+          units_per_box: parseFloat(it.units_per_box || prodFromCatalog?.units_per_box || 1) || 1
         });
       }
     }
@@ -1306,7 +1309,7 @@ export default function NewSalesNoteModal({
       }
     }
     return { stockShortages: list, shortageByProductId: byId };
-  }, [items, products, liveStockOverrides, ownCommittedMap, isRestockMode, dispatchChannel]);
+  }, [items, products, liveStockOverrides, ownCommittedMap, isRestockMode, isQuoteMode, dispatchChannel]);
 
   const handleQuickStockIn = async (item) => {
     if (!item?.product_id) return;
@@ -1411,9 +1414,15 @@ export default function NewSalesNoteModal({
       }
     }
 
-    // Smart Stock Validation (Option 2) before submit (Cotizaciones nunca bloquean por stock)
-    if (!isRestockMode && !isQuoteMode && stockShortages.length > 0 && !allowPendingArrival) {
-      setErrorMessage('Hay productos con stock insuficiente. Ajusta la cantidad, usa "Ingreso Rápido" o marca la casilla "Mercadería recién llegada".');
+    // Validación estricta de Stock antes de enviar (Aplica a Orden del Día / Notas de Venta Y Reposiciones; Cotizaciones no bloquean)
+    if (!isQuoteMode && stockShortages.length > 0) {
+      const detail = stockShortages
+        .map(s => {
+          const uLbl = isDozenUnit(s.unit_med) ? 'DOC' : 'u.';
+          return `${s.sku}: pides ${s.requested} ${uLbl}, solo hay ${s.available} ${uLbl} disponibles`;
+        })
+        .join(' | ');
+      setErrorMessage(`No se puede crear el pedido por falta de stock: ${detail}. Ajusta las cantidades o carga stock primero.`);
       return;
     }
 
@@ -1464,7 +1473,7 @@ export default function NewSalesNoteModal({
             description: it.description,
             unit_med: it.unit_med,
             sale_mode: it.sale_mode,
-            boxes_count: it.sale_mode === 'CAJA' ? parseInt(it.boxes_count || 1, 10) : 0,
+            boxes_count: it.sale_mode === 'CAJA' ? Math.max(0.01, Math.round((parseFloat(it.boxes_count || 1) || 1) * 100) / 100) : 0,
             units_per_box: parseFloat(it.units_per_box || 1),
             quantity: effQty,
             pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? parseFloat(it.pieces_count || 0) : undefined,
@@ -2620,31 +2629,65 @@ export default function NewSalesNoteModal({
                         onClearProduct={() => handleClearProduct(it.id)}
                       />
 
-                      {/* Inline Stock Shortage Alert + Quick Stock-In for Admin/Warehouse */}
+                      {/* Inline Stock Shortage Alert + 1-Tap Adjust + Quick Stock-In */}
                       {rowShortage && (
-                        <div className="mt-2 p-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/40 space-y-1.5">
+                        <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border-2 border-rose-300 dark:border-rose-500/50 space-y-1.5">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-[11px] font-extrabold text-rose-700 dark:text-rose-300 flex items-center gap-1">
-                              <AlertCircle size={12} className="shrink-0" />
+                              <AlertCircle size={13} className="shrink-0" />
                               <span>
-                                Stock libre insuficiente: pides {rowShortage.requested} {unitShortLabel}, disp. libre {rowShortage.available} {unitShortLabel}
-                                {rowShortage.committed > 0 ? ` (${rowShortage.committed} ${unitShortLabel} apartados en otros pedidos)` : ''}
+                                Observación — Stock insuficiente: pides {isBox ? `${it.boxes_count} cj (${rowShortage.requested} ${unitShortLabel})` : `${rowShortage.requested} ${unitShortLabel}`}, solo hay <strong>{rowShortage.available} {unitShortLabel}</strong> disponibles (faltan {rowShortage.missing} {unitShortLabel})
+                                {rowShortage.committed > 0 ? ` • ${rowShortage.committed} ${unitShortLabel} apartados en otros pedidos` : ''}
                               </span>
                             </span>
-                            {canQuickStockIn && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const suggestedBoxes = Math.max(1, Math.ceil(rowShortage.missing / Math.max(1, rowShortage.units_per_box)));
-                                  setQuickStockBoxes(String(suggestedBoxes));
-                                  setQuickStockRowId(prev => prev === it.id ? null : it.id);
-                                }}
-                                className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                              >
-                                <Plus size={11} />
-                                <span>Ingreso Rápido</span>
-                              </button>
-                            )}
+                            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                              {rowShortage.available > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const upbRow = Math.max(1, parseFloat(it.units_per_box || 1));
+                                    const ratio = Math.round((rowShortage.available / upbRow) * 100) / 100;
+                                    const isCleanHalf = ratio >= 0.5 && Math.abs(ratio * 2 - Math.round(ratio * 2)) < 0.001;
+                                    if (isCleanHalf) {
+                                      handleUpdateItem(it.id, { sale_mode: 'CAJA', boxes_count: ratio });
+                                    } else {
+                                      handleUpdateItem(it.id, {
+                                        sale_mode: 'UNIDAD',
+                                        quantity: rowShortage.available,
+                                        ...(it.wholesale_price > 0 ? { unit_price: it.wholesale_price, price_type: 'mayor' } : {})
+                                      });
+                                    }
+                                  }}
+                                  className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  Ajustar a {rowShortage.available} {unitShortLabel}
+                                </button>
+                              ) : (
+                                items.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveItem(it.id)}
+                                    className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer"
+                                  >
+                                    Quitar fila
+                                  </button>
+                                )
+                              )}
+                              {canQuickStockIn && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const suggestedBoxes = Math.max(1, Math.ceil(rowShortage.missing / Math.max(1, rowShortage.units_per_box)));
+                                    setQuickStockBoxes(String(suggestedBoxes));
+                                    setQuickStockRowId(prev => prev === it.id ? null : it.id);
+                                  }}
+                                  className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Plus size={11} />
+                                  <span>Ingreso Rápido</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           {canQuickStockIn && quickStockRowId === it.id && (
@@ -2695,15 +2738,30 @@ export default function NewSalesNoteModal({
 
                       {/* 3. Cajas & U/Cj (o Docenas decimales / Unidades sueltas ÷12 para DOC) */}
                       {isBox ? (
-                        <div className="col-span-1 lg:w-[116px] grid grid-cols-2 gap-1 shrink-0">
+                        <div className="col-span-1 lg:w-[124px] grid grid-cols-2 gap-1 shrink-0">
                           <div>
-                            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1 text-center">
-                              Cajas
-                            </label>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                Cajas
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateItem(it.id, 'boxes_count', Number(it.boxes_count) === 0.5 ? 1 : 0.5)}
+                                className={`px-1 rounded text-[9px] font-black cursor-pointer transition-colors ${
+                                  Number(it.boxes_count) === 0.5
+                                    ? 'bg-sky-600 text-white'
+                                    : 'bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 hover:bg-sky-200'
+                                }`}
+                                title="Media caja (0.5)"
+                              >
+                                ½
+                              </button>
+                            </div>
                             <input 
                               ref={el => { qtyInputRefs.current[it.id] = el; }}
                               type="number" 
-                              min="1"
+                              min="0.25"
+                              step="0.5"
                               max="999"
                               className="form-input text-xs font-black text-center h-10 w-full font-mono"
                               style={{ padding: '4px 4px', lineHeight: '1.3' }}
@@ -2951,7 +3009,7 @@ export default function NewSalesNoteModal({
                                 Cantidad
                               </label>
                               <div className="text-sm font-black text-indigo-600 dark:text-indigo-400 font-mono leading-10">
-                                {isBox ? `${parseInt(it.boxes_count || 0, 10)} cj` : `${effQty} ${unitShortLabel}`}
+                                {isBox ? `${parseFloat(it.boxes_count || 0) || 0} cj` : `${effQty} ${unitShortLabel}`}
                               </div>
                             </>
                           ) : (
@@ -3623,45 +3681,31 @@ export default function NewSalesNoteModal({
           </div>
           )}
 
-          {/* Smart Stock Validation Control Box (Option 2: Controlled Newly-Arrived Override) */}
-          {!isRestockMode && !isQuoteMode && stockShortages.length > 0 && (
-            <div className="bg-amber-50/90 dark:bg-amber-950/30 border-2 border-amber-400/80 dark:border-amber-500/50 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
-              <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
-                <AlertCircle size={18} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <div className="min-w-0">
+          {/* Control Estricto de Stock: Bloquea creación en Orden del Día / Notas y Reposición si falta inventario */}
+          {!isQuoteMode && stockShortages.length > 0 && (
+            <div className="bg-rose-50/95 dark:bg-rose-950/40 border-2 border-rose-400 dark:border-rose-500/70 rounded-2xl p-3.5 sm:p-4 space-y-2">
+              <div className="flex items-start gap-2.5 text-rose-900 dark:text-rose-100">
+                <AlertCircle size={19} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
                   <div className="text-xs sm:text-sm font-black">
-                    Control de Stock: {stockShortages.length} producto(s) superan el inventario disponible
+                    No se puede guardar el pedido: {stockShortages.length} producto(s) sin stock suficiente
                   </div>
-                  <ul className="text-[11px] text-amber-800 dark:text-amber-300 mt-1 space-y-0.5 list-disc pl-4">
+                  <ul className="text-[11px] sm:text-xs text-rose-800 dark:text-rose-200 mt-1 space-y-1 list-disc pl-4">
                     {stockShortages.map(s => {
                       const sUnit = isDozenUnit(s.unit_med) ? 'DOC' : 'u.';
                       return (
                         <li key={s.product_id}>
-                          <strong>{s.sku}</strong> — Pides <strong>{s.requested} {sUnit}</strong>, disponible libre <strong>{s.available} {sUnit}</strong>
-                          {s.committed > 0 ? ` (${s.committed} ${sUnit} ya apartados en entregas pendientes)` : ''}
+                          <strong>{s.sku}</strong> ({s.description}) — Pediste <strong>{s.requested} {sUnit}</strong>, pero solo hay <strong>{s.available} {sUnit}</strong> disponibles (faltan <strong>{s.missing} {sUnit}</strong>)
+                          {s.committed > 0 ? ` • ${s.committed} ${sUnit} apartados en entregas pendientes` : ''}
                         </li>
                       );
                     })}
                   </ul>
+                  <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300 mt-1.5 mb-0">
+                    Ajusta la cantidad (puedes usar el botón "Ajustar a disponible" en cada fila, media caja 0.5 o cargar stock en Almacén) para continuar.
+                  </p>
                 </div>
               </div>
-
-              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white dark:bg-slate-900/80 border border-amber-300 dark:border-amber-500/40 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={allowPendingArrival}
-                  onChange={e => setAllowPendingArrival(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-amber-600 cursor-pointer shrink-0"
-                />
-                <div className="text-xs leading-snug">
-                  <span className="font-black text-slate-900 dark:text-white block">
-                    Mercadería recién llegada (Pendiente de carga en inventario)
-                  </span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Autoriza emitir esta nota si el camión/lote ya llegó pero aún no se subió al stock. No generará números negativos y quedará marcado en auditoría para el administrador.
-                  </span>
-                </div>
-              </label>
             </div>
           )}
 
@@ -3728,7 +3772,7 @@ export default function NewSalesNoteModal({
                     ? 'bg-teal-600 hover:bg-teal-500 text-white shadow-teal-900/20'
                     : 'btn btn-primary shadow-cyan-900/20'
               }`}
-              disabled={isSubmitting || (!isRestockMode && !isQuoteMode && stockShortages.length > 0 && !allowPendingArrival)}
+              disabled={isSubmitting || (!isQuoteMode && stockShortages.length > 0)}
             >
               <Save size={16} />
               <span>
@@ -3757,6 +3801,7 @@ export default function NewSalesNoteModal({
         ownCommittedMap={ownCommittedMap}
         isStoreOrigin={dispatchChannel === 'VENTA_RAPIDA_TIENDA'}
         isRestockMode={isRestockMode}
+        isQuoteMode={isQuoteMode}
         defaultSaleMode={dispatchChannel === 'VENTA_RAPIDA_TIENDA' ? 'UNIDAD' : 'CAJA'}
       />
     </div>,

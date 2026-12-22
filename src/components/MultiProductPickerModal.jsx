@@ -9,7 +9,8 @@ import {
   Layers,
   ShoppingCart,
   Trash2,
-  Package
+  Package,
+  AlertCircle
 } from 'lucide-react';
 import { smartSearchProducts } from '../utils/productSearch';
 
@@ -33,7 +34,7 @@ function computeEntryQty(entry) {
   const prod = entry.product;
   const upb = Math.max(1, parseFloat(prod?.units_per_box || 1));
   if (entry.sale_mode === 'CAJA') {
-    const boxes = Math.max(0, parseInt(entry.boxes_count || 0, 10));
+    const boxes = Math.max(0, parseFloat(entry.boxes_count || 0) || 0);
     return Math.round(boxes * upb * 10000) / 10000;
   }
   if (entry.sale_mode === 'UNIDAD_SUELTA' && isDozenUnit(prod?.unit)) {
@@ -53,6 +54,7 @@ export default function MultiProductPickerModal({
   ownCommittedMap = {},
   isStoreOrigin = false,
   isRestockMode = false,
+  isQuoteMode = false,
   defaultSaleMode = 'CAJA'
 }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -164,7 +166,8 @@ export default function MultiProductPickerModal({
   const stepAmount = (entry, delta) => {
     const pid = entry.product.id;
     if (entry.sale_mode === 'CAJA') {
-      const next = Math.max(1, (parseInt(entry.boxes_count || 1, 10) || 1) + delta);
+      const cur = parseFloat(entry.boxes_count || 1) || 1;
+      const next = Math.max(0.5, Math.round((cur + delta * 0.5) * 100) / 100);
       updateSelected(pid, { boxes_count: next });
     } else if (entry.sale_mode === 'UNIDAD_SUELTA') {
       const next = Math.max(1, (parseFloat(entry.pieces_count || 6) || 6) + delta);
@@ -177,16 +180,65 @@ export default function MultiProductPickerModal({
     }
   };
 
+  // Strict stock validation inside multi-picker for non-quote warehouse / restock orders
+  const shouldEnforceStock = !isStoreOrigin && !isQuoteMode;
+
+  const shortageEntries = useMemo(() => {
+    if (!shouldEnforceStock) return [];
+    const list = [];
+    for (const entry of selectedEntries) {
+      const stInfo = getProductStockInfo(entry.product);
+      const effQty = computeEntryQty(entry);
+      if (effQty > stInfo.available + 0.0001) {
+        list.push({
+          entry,
+          product: entry.product,
+          requested: effQty,
+          available: stInfo.available,
+          missing: Math.round((effQty - stInfo.available) * 10000) / 10000
+        });
+      }
+    }
+    return list;
+  }, [selectedEntries, shouldEnforceStock, liveStockOverrides, ownCommittedMap]);
+
+  const handleAdjustEntryToAvailable = (prod, available) => {
+    if (available <= 0) {
+      setSelectedMap(prev => {
+        const next = { ...prev };
+        delete next[prod.id];
+        return next;
+      });
+      return;
+    }
+    const upb = Math.max(1, parseFloat(prod?.units_per_box || 1));
+    const exactHalfBoxes = Math.round((available / upb) * 100) / 100;
+    const isCleanHalfBox = exactHalfBoxes >= 0.5 && Math.abs(exactHalfBoxes * 2 - Math.round(exactHalfBoxes * 2)) < 0.001;
+    if (isCleanHalfBox) {
+      updateSelected(prod.id, { sale_mode: 'CAJA', boxes_count: exactHalfBoxes });
+    } else {
+      updateSelected(prod.id, { sale_mode: 'UNIDAD', quantity: available });
+    }
+  };
+
+  const handleAdjustAllShortages = () => {
+    for (const item of shortageEntries) {
+      handleAdjustEntryToAvailable(item.product, item.available);
+    }
+  };
+
   const handleApplyBatch = () => {
     if (selectedEntries.length === 0) return;
+    if (shouldEnforceStock && shortageEntries.length > 0) return;
     const payload = selectedEntries.map(entry => {
       const prod = entry.product;
       const { unit_price, price_type } = getDefaultPriceForMode(prod, entry.sale_mode);
       const effQty = computeEntryQty(entry);
+      const cleanBoxes = Math.max(0.01, Math.round((parseFloat(entry.boxes_count || 0.5) || 0.5) * 100) / 100);
       return {
         product: prod,
         sale_mode: entry.sale_mode,
-        boxes_count: entry.sale_mode === 'CAJA' ? Math.max(1, parseInt(entry.boxes_count || 1, 10)) : 0,
+        boxes_count: entry.sale_mode === 'CAJA' ? cleanBoxes : 0,
         quantity: entry.sale_mode === 'CAJA' ? effQty : Math.max(0.01, parseFloat(entry.quantity || 1)),
         pieces_count: entry.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, parseFloat(entry.pieces_count || 6)) : 6,
         unit_price: isRestockMode ? 0 : unit_price,
@@ -476,20 +528,33 @@ export default function MultiProductPickerModal({
                       {isSelected && (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="mt-2.5 pt-2.5 border-t border-orange-200 dark:border-orange-500/30 flex items-center justify-between gap-2 flex-wrap"
+                          className="mt-2.5 pt-2.5 border-t border-orange-200 dark:border-orange-500/30 space-y-2"
                         >
-                          {/* Mode Buttons */}
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          {/* Mode Buttons (includes direct ½ Caja button!) */}
                           <div className="flex items-center gap-1 flex-wrap">
                             <button
                               type="button"
-                              onClick={() => updateSelected(p.id, { sale_mode: 'CAJA' })}
+                              onClick={() => updateSelected(p.id, { sale_mode: 'CAJA', boxes_count: (entry.sale_mode === 'CAJA' && Number(entry.boxes_count) === 0.5) ? 1 : (Number(entry.boxes_count) > 0 ? entry.boxes_count : 1) })}
                               className={`px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
-                                entry.sale_mode === 'CAJA'
+                                entry.sale_mode === 'CAJA' && Number(entry.boxes_count) !== 0.5
                                   ? 'bg-cyan-600 text-white shadow-2xs'
                                   : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                               }`}
                             >
                               Caja
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateSelected(p.id, { sale_mode: 'CAJA', boxes_count: 0.5 })}
+                              className={`px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                                entry.sale_mode === 'CAJA' && Number(entry.boxes_count) === 0.5
+                                  ? 'bg-sky-600 text-white shadow-2xs'
+                                  : 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-300/80 dark:border-sky-500/40'
+                              }`}
+                              title={`Media caja (${Math.round((Number(p.units_per_box || 1) / 2) * 100) / 100} ${uTag})`}
+                            >
+                              ½ Caja
                             </button>
                             <button
                               type="button"
@@ -528,8 +593,8 @@ export default function MultiProductPickerModal({
                             </button>
                             <input
                               type="number"
-                              min={entry.sale_mode === 'CAJA' ? '1' : '0.25'}
-                              step={entry.sale_mode === 'CAJA' ? '1' : (isDoc && entry.sale_mode === 'UNIDAD' ? '0.25' : '1')}
+                              min="0.25"
+                              step={entry.sale_mode === 'CAJA' ? '0.5' : (isDoc && entry.sale_mode === 'UNIDAD' ? '0.25' : '1')}
                               value={
                                 entry.sale_mode === 'CAJA'
                                   ? entry.boxes_count
@@ -570,6 +635,26 @@ export default function MultiProductPickerModal({
                             </span>
                           </div>
                         </div>
+
+                        {/* Observación obligatoria si supera el stock disponible */}
+                        {shouldEnforceStock && effQty > stInfo.available + 0.0001 && (
+                          <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/50 flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-extrabold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1">
+                              <AlertCircle size={13} className="shrink-0" />
+                              <span>
+                                Stock insuficiente: pides {entry.sale_mode === 'CAJA' ? `${entry.boxes_count} cj (${effQty} ${uTag})` : `${effQty} ${uTag}`}, solo hay <strong>{stInfo.available} {uTag}</strong> disponibles (faltan {Math.round((effQty - stInfo.available) * 10000) / 10000} {uTag}).
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustEntryToAvailable(p, stInfo.available)}
+                              className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer shrink-0"
+                            >
+                              {stInfo.available > 0 ? `Ajustar a ${stInfo.available} ${uTag}` : 'Quitar (sin stock)'}
+                            </button>
+                          </div>
+                        )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -578,6 +663,25 @@ export default function MultiProductPickerModal({
             })
           )}
         </div>
+
+        {/* Alerta bloqueante si algún producto marcado supera el stock disponible */}
+        {shouldEnforceStock && shortageEntries.length > 0 && (
+          <div className="px-3.5 py-2 sm:px-5 bg-rose-50 dark:bg-rose-950/60 border-t border-rose-300 dark:border-rose-500/50 flex items-center justify-between gap-2 flex-wrap shrink-0">
+            <span className="text-[11px] sm:text-xs font-extrabold text-rose-700 dark:text-rose-200 inline-flex items-center gap-1.5">
+              <AlertCircle size={15} className="shrink-0" />
+              <span>
+                Observación: {shortageEntries.length} producto{shortageEntries.length === 1 ? '' : 's'} supera{shortageEntries.length === 1 ? '' : 'n'} el stock disponible. Ajusta la cantidad antes de cargar.
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={handleAdjustAllShortages}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer shrink-0"
+            >
+              Ajustar todo al disponible
+            </button>
+          </div>
+        )}
 
         {/* Sticky Footer CTA */}
         <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shrink-0">
@@ -621,7 +725,7 @@ export default function MultiProductPickerModal({
             <button
               type="button"
               onClick={handleApplyBatch}
-              disabled={selectedCount === 0}
+              disabled={selectedCount === 0 || (shouldEnforceStock && shortageEntries.length > 0)}
               className="flex-1 sm:flex-none py-2.5 px-5 rounded-xl bg-gradient-to-r from-[#FF8C00] to-[#ea580c] hover:from-[#ff9d1a] hover:to-[#f97316] text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg shadow-orange-500/25 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
             >
               <Check size={16} strokeWidth={2.8} />
@@ -638,3 +742,4 @@ export default function MultiProductPickerModal({
     document.body
   );
 }
+

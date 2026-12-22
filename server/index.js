@@ -3303,7 +3303,7 @@ function parseExactQty(val) {
 function resolveSalesItemQty(item) {
   const mode = item.sale_mode || 'CAJA';
   if (mode === 'CAJA') {
-    const boxesCount = Math.max(0, parseInt(item.boxes_count || 1, 10));
+    const boxesCount = parseExactQty(item.boxes_count || 1);
     const upb = Math.max(1, parseExactQty(item.units_per_box || 1));
     return {
       mode,
@@ -3393,13 +3393,14 @@ app.post('/api/sales-notes', (req, res) => {
     return res.status(400).json({ success: false, error: 'Debe especificar el destino/cliente y al menos un producto a despachar.' });
   }
 
-  // Smart Stock Validation: Solo validar contra Stock de Almacén los ítems que físicamente salen de ALMACÉN (NO Cotizaciones ni Tienda)
+  // Validación estricta de Stock de Almacén: aplica a Notas de Venta del Orden del Día Y a Reposiciones a Tienda
+  // (Cotizaciones y Venta Rápida en Tienda no descuentan stock de Almacén).
   let hasStockShortage = false;
-  if (!isRestock && !isQuote && !isStoreCounter && req.body.status !== 'PRE-RESERVA') {
+  if (!isQuote && !isStoreCounter && req.body.status !== 'PRE-RESERVA') {
     const requestedByProduct = new Map();
     for (const item of items) {
       if (!item.product_id) continue;
-      if (!shouldItemDeductWarehouseStock(item, req.body)) continue;
+      if (!isRestock && !shouldItemDeductWarehouseStock(item, req.body)) continue;
       const { qtyUnits } = resolveSalesItemQty(item);
       requestedByProduct.set(item.product_id, Math.round(((requestedByProduct.get(item.product_id) || 0) + qtyUnits) * 10000) / 10000);
     }
@@ -3414,21 +3415,20 @@ app.post('/api/sales-notes', (req, res) => {
         const avail = Math.round(Math.max(0, physical - committed) * 10000) / 10000;
         const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
         if (reqQty > avail + 0.0001) {
+          const missing = Math.round((reqQty - avail) * 10000) / 10000;
           const committedNote = committed > 0 ? ` (${committed} ${unitLabel} ya apartados en pedidos pendientes)` : '';
-          shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} ${unitLabel}, disponible libre ${avail} ${unitLabel}${committedNote}`);
+          shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} ${unitLabel}, pero solo hay ${avail} ${unitLabel} disponibles (faltan ${missing} ${unitLabel})${committedNote}`);
         }
       }
     }
 
     if (shortages.length > 0) {
       hasStockShortage = true;
-      if (!allowPendingArrival) {
-        return res.status(400).json({
-          success: false,
-          code: 'INSUFFICIENT_STOCK',
-          error: `Stock insuficiente: ${shortages.join(' | ')}. Ingresa el stock rápido o marca "Mercadería recién llegada (Pendiente de carga)".`
-        });
-      }
+      return res.status(400).json({
+        success: false,
+        code: 'INSUFFICIENT_STOCK',
+        error: `No se puede crear el pedido por stock insuficiente: ${shortages.join(' | ')}. Ajusta la cantidad o carga stock en Almacén.`
+      });
     }
   }
 
@@ -3501,7 +3501,7 @@ app.post('/api/sales-notes', (req, res) => {
       const { boxesCount, qtyUnits } = resolveSalesItemQty(item);
       const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
 
-      totalBoxes += boxesCount;
+      totalBoxes = Math.round((totalBoxes + boxesCount) * 100) / 100;
       totalUnits = Math.round((totalUnits + qtyUnits) * 10000) / 10000;
       totalAmount = Math.round((totalAmount + sub) * 100) / 100;
     }
@@ -4016,14 +4016,14 @@ app.put('/api/sales-notes/:id', (req, res) => {
       db.prepare('DELETE FROM inventory_movements WHERE reference = ?').run(existingNote.note_code);
     }
 
-    // 1b. Smart Stock Validation en edición: solo validar contra Stock de Almacén los ítems que salen de ALMACÉN
+    // 1b. Validación estricta de Stock en edición: aplica a Ventas de Almacén Y Reposiciones a Tienda
     const isEditStoreCounter = !isRestock && !isQuote && isStoreCounterNote(req.body);
     let hasEditShortage = false;
-    if (!isRestock && !isQuote && !isEditStoreCounter && existingNote.status !== 'PRE-RESERVA') {
+    if (!isQuote && !isEditStoreCounter && existingNote.status !== 'PRE-RESERVA') {
       const reqMap = new Map();
       for (const item of items) {
         if (!item.product_id) continue;
-        if (!shouldItemDeductWarehouseStock(item, req.body)) continue;
+        if (!isRestock && !shouldItemDeductWarehouseStock(item, req.body)) continue;
         const { qtyUnits: q } = resolveSalesItemQty(item);
         reqMap.set(item.product_id, Math.round(((reqMap.get(item.product_id) || 0) + q) * 10000) / 10000);
       }
@@ -4037,16 +4037,15 @@ app.put('/api/sales-notes/:id', (req, res) => {
           const avail = Math.round(Math.max(0, physical - committed) * 10000) / 10000;
           const unitLabel = String(prod.unit || 'u.').toUpperCase().startsWith('DOC') ? 'DOC' : 'u.';
           if (reqQty > avail + 0.0001) {
+            const missing = Math.round((reqQty - avail) * 10000) / 10000;
             const committedNote = committed > 0 ? ` (${committed} ${unitLabel} ya apartados en otros pedidos)` : '';
-            shortages.push(`${prod.sku}: pides ${reqQty} ${unitLabel}, disponible libre ${avail} ${unitLabel}${committedNote}`);
+            shortages.push(`${prod.sku} (${prod.name}): pides ${reqQty} ${unitLabel}, pero solo hay ${avail} ${unitLabel} disponibles (faltan ${missing} ${unitLabel})${committedNote}`);
           }
         }
       }
       if (shortages.length > 0) {
         hasEditShortage = true;
-        if (!allowPendingArrival) {
-          throw new Error(`Stock insuficiente: ${shortages.join(' | ')}. Ingresa el stock rápido o marca "Mercadería recién llegada".`);
-        }
+        throw new Error(`No se puede guardar por stock insuficiente: ${shortages.join(' | ')}. Ajusta la cantidad o carga stock en Almacén.`);
       }
     }
 
@@ -4082,7 +4081,7 @@ app.put('/api/sales-notes/:id', (req, res) => {
       const { mode, boxesCount, upb, qtyUnits } = resolveSalesItemQty(item);
       const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
 
-      totalBoxes += boxesCount;
+      totalBoxes = Math.round((totalBoxes + boxesCount) * 100) / 100;
       totalUnits = Math.round((totalUnits + qtyUnits) * 10000) / 10000;
       totalAmount = Math.round((totalAmount + sub) * 100) / 100;
 
