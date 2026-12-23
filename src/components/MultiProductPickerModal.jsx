@@ -13,6 +13,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { smartSearchProducts } from '../utils/productSearch';
+import { sortRestockItemsByBrand } from '../utils/restockSort';
 
 function isDozenUnit(u) {
   return /^DOC/i.test(String(u || '').trim());
@@ -103,8 +104,11 @@ export default function MultiProductPickerModal({
 
   const { visibleProducts, hiddenOutCount } = useMemo(() => {
     if (showOnlySelected) {
+      const chosenProducts = isRestockMode
+        ? sortRestockItemsByBrand(selectedEntries.map(e => e.product))
+        : selectedEntries.map(e => e.product);
       return {
-        visibleProducts: selectedEntries.map(e => e.product),
+        visibleProducts: chosenProducts,
         hiddenOutCount: 0
       };
     }
@@ -230,7 +234,10 @@ export default function MultiProductPickerModal({
   const handleApplyBatch = () => {
     if (selectedEntries.length === 0) return;
     if (shouldEnforceStock && shortageEntries.length > 0) return;
-    const payload = selectedEntries.map(entry => {
+    const orderedEntries = isRestockMode
+      ? sortRestockItemsByBrand(selectedEntries)
+      : selectedEntries;
+    const payload = orderedEntries.map(entry => {
       const prod = entry.product;
       const { unit_price, price_type } = getDefaultPriceForMode(prod, entry.sale_mode);
       const effQty = computeEntryQty(entry);

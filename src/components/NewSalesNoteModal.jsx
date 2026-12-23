@@ -24,6 +24,7 @@ import {
   Layers
 } from 'lucide-react';
 import { smartSearchProducts } from '../utils/productSearch';
+import { sortRestockItemsByBrand, resolveItemBrand, getBrandBadgeStyle } from '../utils/restockSort';
 import MultiProductPickerModal from './MultiProductPickerModal';
 
 // Searchable Combobox for selecting products from entire 5,400+ DB (Default: Solo con Stock libre > 0 en Almacén, o Todo el Catálogo si sale de Tienda)
@@ -855,9 +856,14 @@ export default function NewSalesNoteModal({
     setItems(prev => {
       const hasOnlyBlankRow =
         prev.length === 1 && !prev[0].product_id && !String(prev[0].sku || '').trim() && !String(prev[0].description || '').trim();
-      return hasOnlyBlankRow ? newRows : [...prev, ...newRows];
+      const combined = hasOnlyBlankRow ? newRows : [...prev, ...newRows];
+      return isRestockMode ? sortRestockItemsByBrand(combined, products) : combined;
     });
-    setMergeFeedback(`Se cargaron ${newRows.length} producto${newRows.length === 1 ? '' : 's'} de golpe a la lista.`);
+    setMergeFeedback(
+      isRestockMode
+        ? `Se cargaron ${newRows.length} producto${newRows.length === 1 ? '' : 's'} ordenados por marca (UYUS → TOTAL → AQUASTRONG...) y alfabéticamente.`
+        : `Se cargaron ${newRows.length} producto${newRows.length === 1 ? '' : 's'} de golpe a la lista.`
+    );
   };
 
   // Remove Item row
@@ -1426,6 +1432,8 @@ export default function NewSalesNoteModal({
       return;
     }
 
+    const finalItemsToSend = isRestockMode ? sortRestockItemsByBrand(validItems, products) : validItems;
+
     setIsSubmitting(true);
     try {
       // Submit note
@@ -1465,12 +1473,13 @@ export default function NewSalesNoteModal({
               : (destination || custAddress),
         delivery_location_url: (isRestockMode || isQuickStoreSale) ? '' : (deliveryLocationUrl || selectedCustomer.store_location_url || ''),
         notes,
-        items: validItems.map(it => {
+        items: finalItemsToSend.map(it => {
           const effQty = getRowEffectiveQty(it);
           return {
             product_id: it.product_id,
             sku: it.sku,
             description: it.description,
+            brand: resolveItemBrand(it, new Map(products.map(p => [p.id, p]))),
             unit_med: it.unit_med,
             sale_mode: it.sale_mode,
             boxes_count: it.sale_mode === 'CAJA' ? Math.max(0.01, Math.round((parseFloat(it.boxes_count || 1) || 1) * 100) / 100) : 0,
@@ -2477,6 +2486,19 @@ export default function NewSalesNoteModal({
                     </span>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
+                    {isRestockMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setItems(prev => sortRestockItemsByBrand(prev, products));
+                          setMergeFeedback('Lista ordenada por marca (UYUS → TOTAL → AQUASTRONG...) y alfabéticamente (A-Z).');
+                        }}
+                        className="py-1.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 text-indigo-700 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-500/45 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        title="Ordenar productos agrupados por marca (UYUS, TOTAL, AQUASTRONG...) y en orden alfabético A-Z"
+                      >
+                        <span>Ordenar Marca (A-Z)</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setIsMultiPickerOpen(true)}
@@ -2549,9 +2571,10 @@ export default function NewSalesNoteModal({
                 const isRowFromStore = dispatchChannel === 'VENTA_RAPIDA_TIENDA' || String(it.warehouse_source || '').toUpperCase() === 'TIENDA';
                 const effQty = getRowEffectiveQty(it);
                 const rowSubtotal = Math.round(effQty * (parseFloat(it.unit_price) || 0) * 100) / 100;
-                const rowShortage = (!isRestockMode && !isRowFromStore && it.product_id) ? shortageByProductId[it.product_id] : null;
+                const rowShortage = (!isQuoteMode && (isRestockMode || !isRowFromStore) && it.product_id) ? shortageByProductId[it.product_id] : null;
                 const rowDup = duplicateRowMap[it.id] || null;
                 const matchedProdRow = it.product_id ? products.find(p => p.id === it.product_id) : null;
+                const rowBrand = isRestockMode ? resolveItemBrand(it, matchedProdRow ? new Map([[matchedProdRow.id, matchedProdRow]]) : null) : '';
                 const physicalRowStock = it.product_id && liveStockOverrides[it.product_id] !== undefined
                   ? Number(liveStockOverrides[it.product_id])
                   : (matchedProdRow ? Number(matchedProdRow.current_stock || 0) : Number(it.stock_now || 0));
@@ -2583,6 +2606,11 @@ export default function NewSalesNoteModal({
                                 : `Disp. libre: ${Math.max(0, displayStock)} ${unitShortLabel}${rowOtherCommitted > 0 ? ` • Apartado: ${rowOtherCommitted} ${unitShortLabel}` : ''}`)
                               : 'Código y Nombre'}) *
                           </span>
+                          {isRestockMode && rowBrand && (
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-black tracking-wide ${getBrandBadgeStyle(rowBrand)}`}>
+                              {rowBrand}
+                            </span>
+                          )}
                           {rowDup && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-black inline-flex items-center gap-1 shadow-2xs">
                               <AlertCircle size={10} />

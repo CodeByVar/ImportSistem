@@ -3363,6 +3363,54 @@ function getDayNameFromIso(isoDate) {
   return dayNames[dayOfWeekIdx] || 'LUNES';
 }
 
+const RESTOCK_BRAND_PRIORITY = [
+  { key: 'UYUSTOOLS', rank: 0, match: (b) => b.includes('UYUS') },
+  { key: 'TOTAL', rank: 1, match: (b) => b.includes('TOTAL') },
+  { key: 'AQUASTRONG', rank: 2, match: (b) => b.includes('AQUA') },
+  { key: 'WALTEK', rank: 3, match: (b) => b.includes('WALTEK') },
+  { key: 'KAMASA', rank: 4, match: (b) => b.includes('KAMASA') },
+  { key: 'FERRAWYY', rank: 5, match: (b) => b.includes('FERRAWYY') || b.includes('FERRA') },
+  { key: 'WYYMET', rank: 6, match: (b) => b.includes('WYYMET') }
+];
+
+function sortRestockItemsForStorage(items = []) {
+  const getBrandStmt = db.prepare('SELECT brand FROM products WHERE id = ?');
+  const resolveBrand = (it) => {
+    let raw = String(it.brand || '').trim();
+    if (!raw && it.product_id) {
+      const row = getBrandStmt.get(it.product_id);
+      if (row?.brand) raw = String(row.brand).trim();
+    }
+    const upper = raw.toUpperCase();
+    if (upper) return upper;
+    const desc = String(it.description || it.name || '').toUpperCase();
+    for (const r of RESTOCK_BRAND_PRIORITY) {
+      if (r.match(desc)) return r.key;
+    }
+    return '';
+  };
+  const getRank = (brandUpper) => {
+    if (!brandUpper) return 99;
+    for (const r of RESTOCK_BRAND_PRIORITY) {
+      if (r.match(brandUpper)) return r.rank;
+    }
+    return 50;
+  };
+  const enriched = items.map(it => ({ it, brand: resolveBrand(it) }));
+  enriched.sort((a, b) => {
+    const rA = getRank(a.brand);
+    const rB = getRank(b.brand);
+    if (rA !== rB) return rA - rB;
+    if (a.brand !== b.brand) return a.brand.localeCompare(b.brand, 'es', { sensitivity: 'base', numeric: true });
+    const nA = String(a.it.description || a.it.name || '').trim();
+    const nB = String(b.it.description || b.it.name || '').trim();
+    const nCmp = nA.localeCompare(nB, 'es', { sensitivity: 'base', numeric: true });
+    if (nCmp !== 0) return nCmp;
+    return String(a.it.sku || '').localeCompare(String(b.it.sku || ''), 'es', { sensitivity: 'base', numeric: true });
+  });
+  return enriched.map(e => e.it);
+}
+
 app.post('/api/sales-notes', (req, res) => {
   const {
     customer_id,
@@ -3600,7 +3648,9 @@ app.post('/api/sales-notes', (req, res) => {
       ) VALUES (?, 'SALIDA', ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    for (const item of items) {
+    const orderedInsertItems = isRestock ? sortRestockItemsForStorage(items) : items;
+
+    for (const item of orderedInsertItems) {
       const unitPrice = isRestock ? 0 : (parseFloat(item.unit_price) || 0);
       const { mode, boxesCount, upb, qtyUnits } = resolveSalesItemQty(item);
       const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
@@ -4076,7 +4126,9 @@ app.put('/api/sales-notes/:id', (req, res) => {
       ) VALUES (?, 'SALIDA', ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    for (const item of items) {
+    const orderedEditItems = isRestock ? sortRestockItemsForStorage(items) : items;
+
+    for (const item of orderedEditItems) {
       const unitPrice = isRestock ? 0 : (parseFloat(item.unit_price) || 0);
       const { mode, boxesCount, upb, qtyUnits } = resolveSalesItemQty(item);
       const sub = Math.round(qtyUnits * unitPrice * 100) / 100;
