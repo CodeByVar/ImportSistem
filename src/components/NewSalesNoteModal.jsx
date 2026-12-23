@@ -2788,8 +2788,8 @@ export default function NewSalesNoteModal({
                             <input 
                               ref={el => { qtyInputRefs.current[it.id] = el; }}
                               type="number" 
-                              min="0.25"
-                              step="0.5"
+                              min="0.01"
+                              step="any"
                               max="999"
                               className="form-input text-xs font-black text-center h-10 w-full font-mono"
                               style={{ padding: '4px 4px', lineHeight: '1.3' }}
@@ -2870,8 +2870,8 @@ export default function NewSalesNoteModal({
                           <input 
                             ref={el => { qtyInputRefs.current[it.id] = el; }}
                             type="number" 
-                            min={isDozen ? '0.25' : '1'}
-                            step={isDozen ? '0.25' : '1'}
+                            min="0.01"
+                            step="any"
                             max="999"
                             className="form-input text-xs font-black text-center h-10 w-full font-mono"
                             style={{ padding: '6px 4px', lineHeight: '1.3' }}

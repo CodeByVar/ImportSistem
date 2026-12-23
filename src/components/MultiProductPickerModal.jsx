@@ -600,8 +600,8 @@ export default function MultiProductPickerModal({
                             </button>
                             <input
                               type="number"
-                              min="0.25"
-                              step={entry.sale_mode === 'CAJA' ? '0.5' : (isDoc && entry.sale_mode === 'UNIDAD' ? '0.25' : '1')}
+                              min="0.01"
+                              step="any"
                               value={
                                 entry.sale_mode === 'CAJA'
                                   ? entry.boxes_count
