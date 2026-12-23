@@ -405,6 +405,51 @@ function getRowEffectiveQty(it) {
   return Math.round(Math.max(0, parseFloat(it.quantity || 0)) * 10000) / 10000;
 }
 
+const NOTE_DRAFT_PREFIX = 'siscontrol_note_draft_v1_';
+const NOTE_DRAFT_MAX_AGE_MS = 48 * 60 * 60 * 1000; // 48 horas
+
+function buildNoteDraftKey(noteToEdit, mode) {
+  if (noteToEdit?.id) return `${NOTE_DRAFT_PREFIX}EDIT_${noteToEdit.id}`;
+  return `${NOTE_DRAFT_PREFIX}${mode || 'VENTA'}`;
+}
+
+function readNoteDraft(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.savedAt && Date.now() - parsed.savedAt > NOTE_DRAFT_MAX_AGE_MS) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    const validItems = Array.isArray(parsed.items)
+      ? parsed.items.filter(it => it && (it.product_id || String(it.sku || '').trim() || String(it.description || '').trim()))
+      : [];
+    if (validItems.length === 0) return null;
+    return { ...parsed, validCount: validItems.length };
+  } catch {
+    return null;
+  }
+}
+
+function clearNoteDraft(key) {
+  try {
+    if (key) localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+function formatDraftClock(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
 export default function NewSalesNoteModal({ 
   isOpen, 
   onClose, 
@@ -484,139 +529,299 @@ export default function NewSalesNoteModal({
   const [mergeFeedback, setMergeFeedback] = useState('');
   const [isMultiPickerOpen, setIsMultiPickerOpen] = useState(false);
   const [focusRowId, setFocusRowId] = useState(null);
+  const [draftRestoredInfo, setDraftRestoredInfo] = useState(null); // { count, time, key }
+  const [pendingEditDraft, setPendingEditDraft] = useState(null); // draft available when editing existing note
+  const [lastDraftSavedTime, setLastDraftSavedTime] = useState('');
+  const draftReadyRef = useRef(false);
   const qtyInputRefs = useRef({});
   const priceInputRefs = useRef({});
 
-  // Fetch customers and reset/load form on open
-  useEffect(() => {
-    if (isOpen) {
-      setLiveStockOverrides({});
-      setQuickStockRowId(null);
-      setQuickStockBoxes('1');
-      setIsMultiPickerOpen(false);
-      if (noteToEdit) {
-        const editingRestock = noteToEdit.note_type === 'REPOSICION_TIENDA';
-        const editingQuote = noteToEdit.note_type === 'COTIZACION' || noteToEdit.status === 'COTIZACION';
-        setIsRestockMode(editingRestock);
-        setIsQuoteMode(editingQuote);
-        setAllowPendingArrival(Boolean(noteToEdit.pending_stock_arrival));
-        setRestockShift('MAÑANA');
-        setSelectedCustomer({
-          id: noteToEdit.customer_id,
-          name: noteToEdit.customer_name || (editingRestock ? 'REPOSICIÓN TIENDA CENTRAL' : ''),
-          phone: noteToEdit.customer_phone,
-          address: noteToEdit.customer_address || (editingRestock ? 'TIENDA CENTRAL' : ''),
-          store_location_url: noteToEdit.delivery_location_url
-        });
-        setDate(noteToEdit.date || getLocalDateIso());
-        setDeliveryDate(noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
-        setDueDate(noteToEdit.due_date || noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
-        setOriginalEditItems(Array.isArray(noteToEdit.items) ? noteToEdit.items : []);
-        setLoadedUpdatedAt(noteToEdit.updated_at || '');
-        setConcurrentConflict(null);
-        setMergeFeedback('');
-        setSellerName(noteToEdit.seller_name || 'DANIEL');
-        setDeliveryType(noteToEdit.delivery_type || 'A su tienda');
-        setDestination(noteToEdit.delivery_destination || noteToEdit.customer_address || '');
-        setDeliveryLocationUrl(noteToEdit.delivery_location_url || '');
-        setNotes(noteToEdit.notes || '');
-        setErrorMessage('');
+  const activeDraftMode = isRestockMode
+    ? 'REPOSICION_TIENDA'
+    : isQuoteMode
+      ? 'COTIZACION'
+      : (dispatchChannel === 'VENTA_RAPIDA_TIENDA' ? 'VENTA_RAPIDA' : 'VENTA');
+  const activeDraftKey = buildNoteDraftKey(noteToEdit, activeDraftMode);
 
-        if (noteToEdit.items && noteToEdit.items.length > 0) {
-          setItems(noteToEdit.items.map((it, idx) => ({
-            id: it.id || Date.now() + idx,
-            product_id: it.product_id,
-            sku: it.sku || '',
-            description: it.description || '',
-            unit_med: it.unit_med || 'UNI',
-            sale_mode: it.sale_mode || 'CAJA',
-            boxes_count: it.boxes_count || 1,
-            units_per_box: it.units_per_box || 1,
-            quantity: it.quantity || 1,
-            pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
-            unit_price: it.unit_price || '',
+  const resetToFreshBlankNewNote = (modeOverride = null) => {
+    const mode = modeOverride || initialNoteType || 'VENTA';
+    const startAsRestock = mode === 'REPOSICION_TIENDA';
+    const startAsQuote = mode === 'COTIZACION';
+    const startAsQuickSale = mode === 'VENTA_RAPIDA';
+    clearNoteDraft(buildNoteDraftKey(null, mode));
+    clearNoteDraft(activeDraftKey);
+    setDraftRestoredInfo(null);
+    setLastDraftSavedTime('');
+    setIsRestockMode(startAsRestock);
+    setIsQuoteMode(startAsQuote);
+    setDispatchChannel(startAsQuickSale ? 'VENTA_RAPIDA_TIENDA' : 'ALMACEN');
+    setAllowPendingArrival(false);
+    setRestockShift('MAÑANA');
+    setSelectedCustomer(
+      startAsRestock
+        ? { id: null, name: 'REPOSICIÓN TIENDA CENTRAL', phone: '', address: 'TIENDA CENTRAL', code: 'INTERNO' }
+        : startAsQuickSale
+          ? { id: null, name: '', phone: '', address: 'EN TIENDA', code: 'TIENDA' }
+          : (initialCustomer || null)
+    );
+    setCustomerSearch('');
+    setIsCreatingCustomer(false);
+    setNewCustomerName('');
+    setNewCustomerPhone('');
+    setNewCustomerAddress('');
+    setNewCustomerLocationUrl('');
+    const initialIso = defaultDate || getLocalDateIso();
+    setDate(initialIso);
+    setDeliveryDate(initialIso);
+    setDueDate(initialIso);
+    setOriginalEditItems([]);
+    setLoadedUpdatedAt('');
+    setConcurrentConflict(null);
+    setMergeFeedback('');
+    const activeCreator = getActiveSessionUserName();
+    setSellerName(activeCreator);
+    setDeliveryType(
+      startAsRestock
+        ? 'Reposición a Tienda'
+        : startAsQuickSale
+          ? 'Venta Rápida en Tienda (Mostrador)'
+          : 'A su tienda'
+    );
+    setDestination(
+      startAsRestock
+        ? 'TIENDA CENTRAL'
+        : startAsQuickSale
+          ? 'EN TIENDA'
+          : (initialCustomer?.address || '')
+    );
+    setDeliveryLocationUrl(initialCustomer?.store_location_url || '');
+    setNotes('');
+    setErrorMessage('');
+    const firstRowId = Date.now();
+    setItems([
+      {
+        id: firstRowId,
+        product_id: null,
+        sku: '',
+        description: '',
+        unit_med: 'UNI',
+        sale_mode: startAsQuickSale ? 'UNIDAD' : 'CAJA',
+        boxes_count: 1,
+        units_per_box: 1,
+        quantity: 1,
+        unit_price: '',
+        price_type: startAsQuickSale ? 'mayor' : 'caja',
+        wholesale_price: 0,
+        box_price: 0,
+        special_price: 0,
+        sale_price: 0,
+        warehouse_source: startAsQuickSale ? 'TIENDA' : 'ALMACEN',
+        stock_now: 0
+      }
+    ]);
+    if (startAsQuickSale) {
+      setFocusRowId(firstRowId);
+    }
+    setExistingPayments([]);
+    setNewPayments([
+      {
+        tempId: Date.now() + 1,
+        payment_method: 'POR EFECTIVO Y TRANSFERENCIA',
+        amount: '',
+        amount_cash: '',
+        amount_qr: '',
+        amount_discount: '',
+        qr_account: 'CUENTA JAIME',
+        payment_date: defaultDate || getLocalDateIso(),
+        registered_by: activeCreator
+      }
+    ]);
+  };
+
+  // Fetch customers and reset/load form on open (with automatic localStorage draft recovery)
+  useEffect(() => {
+    if (!isOpen) {
+      draftReadyRef.current = false;
+      return undefined;
+    }
+
+    draftReadyRef.current = false;
+    setLiveStockOverrides({});
+    setQuickStockRowId(null);
+    setQuickStockBoxes('1');
+    setIsMultiPickerOpen(false);
+    setDraftRestoredInfo(null);
+    setPendingEditDraft(null);
+    setLastDraftSavedTime('');
+
+    if (noteToEdit) {
+      const editingRestock = noteToEdit.note_type === 'REPOSICION_TIENDA';
+      const editingQuote = noteToEdit.note_type === 'COTIZACION' || noteToEdit.status === 'COTIZACION';
+      setIsRestockMode(editingRestock);
+      setIsQuoteMode(editingQuote);
+      setAllowPendingArrival(Boolean(noteToEdit.pending_stock_arrival));
+      setRestockShift('MAÑANA');
+      setSelectedCustomer({
+        id: noteToEdit.customer_id,
+        name: noteToEdit.customer_name || (editingRestock ? 'REPOSICIÓN TIENDA CENTRAL' : ''),
+        phone: noteToEdit.customer_phone,
+        address: noteToEdit.customer_address || (editingRestock ? 'TIENDA CENTRAL' : ''),
+        store_location_url: noteToEdit.delivery_location_url
+      });
+      setDate(noteToEdit.date || getLocalDateIso());
+      setDeliveryDate(noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
+      setDueDate(noteToEdit.due_date || noteToEdit.delivery_date || noteToEdit.date || getLocalDateIso());
+      setOriginalEditItems(Array.isArray(noteToEdit.items) ? noteToEdit.items : []);
+      setLoadedUpdatedAt(noteToEdit.updated_at || '');
+      setConcurrentConflict(null);
+      setMergeFeedback('');
+      setSellerName(noteToEdit.seller_name || 'DANIEL');
+      setDeliveryType(noteToEdit.delivery_type || 'A su tienda');
+      setDestination(noteToEdit.delivery_destination || noteToEdit.customer_address || '');
+      setDeliveryLocationUrl(noteToEdit.delivery_location_url || '');
+      setNotes(noteToEdit.notes || '');
+      setErrorMessage('');
+
+      if (noteToEdit.items && noteToEdit.items.length > 0) {
+        setItems(noteToEdit.items.map((it, idx) => ({
+          id: it.id || Date.now() + idx,
+          product_id: it.product_id,
+          sku: it.sku || '',
+          description: it.description || '',
+          unit_med: it.unit_med || 'UNI',
+          sale_mode: it.sale_mode || 'CAJA',
+          boxes_count: it.boxes_count || 1,
+          units_per_box: it.units_per_box || 1,
+          quantity: it.quantity || 1,
+          pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
+          unit_price: it.unit_price || '',
+          price_type: 'caja',
+          wholesale_price: 0,
+          box_price: 0,
+          special_price: 0,
+          sale_price: 0,
+          warehouse_source: it.warehouse_source || 'ALMACEN',
+          stock_now: 0
+        })));
+      } else {
+        setItems([
+          {
+            id: Date.now(),
+            product_id: null,
+            sku: '',
+            description: '',
+            unit_med: 'UNI',
+            sale_mode: 'CAJA',
+            boxes_count: 1,
+            units_per_box: 1,
+            quantity: 1,
+            unit_price: '',
             price_type: 'caja',
             wholesale_price: 0,
             box_price: 0,
             special_price: 0,
             sale_price: 0,
-            warehouse_source: it.warehouse_source || 'ALMACEN',
+            warehouse_source: 'ALMACEN',
             stock_now: 0
-          })));
-        } else {
-          setItems([
-            {
-              id: Date.now(),
-              product_id: null,
-              sku: '',
-              description: '',
-              unit_med: 'UNI',
-              sale_mode: 'CAJA',
-              boxes_count: 1,
-              units_per_box: 1,
-              quantity: 1,
-              unit_price: '',
-              price_type: 'caja',
-              wholesale_price: 0,
-              box_price: 0,
-              special_price: 0,
-              sale_price: 0,
-              warehouse_source: 'ALMACEN',
-              stock_now: 0
-            }
-          ]);
-        }
+          }
+        ]);
+      }
 
-        // Cargar pagos / abonos ya registrados
-        if (noteToEdit.payments && Array.isArray(noteToEdit.payments)) {
-          setExistingPayments(noteToEdit.payments);
-        } else {
-          setExistingPayments([]);
-        }
-        setNewPayments([]);
+      if (noteToEdit.payments && Array.isArray(noteToEdit.payments)) {
+        setExistingPayments(noteToEdit.payments);
+      } else {
+        setExistingPayments([]);
+      }
+      setNewPayments([]);
 
-        // Consultar el endpoint GET /api/sales-notes/:id para asegurar datos frescos y pagos al segundo
-        if (noteToEdit.id) {
-          fetch(`/api/sales-notes/${noteToEdit.id}`)
-            .then(res => res.json())
-            .then(res => {
-              if (res.success && res.data) {
-                if (res.data.payments && Array.isArray(res.data.payments)) {
-                  setExistingPayments(res.data.payments);
-                }
-                if (res.data.delivery_date) {
-                  setDeliveryDate(res.data.delivery_date);
-                }
-                if (res.data.updated_at) {
-                  setLoadedUpdatedAt(res.data.updated_at);
-                }
-                if (res.data.items && res.data.items.length > 0) {
-                  setOriginalEditItems(res.data.items);
-                  setItems(res.data.items.map((it, idx) => ({
-                    id: it.id || Date.now() + idx,
-                    product_id: it.product_id,
-                    sku: it.sku || '',
-                    description: it.description || '',
-                    unit_med: it.unit_med || 'UNI',
-                    sale_mode: it.sale_mode || 'CAJA',
-                    boxes_count: it.boxes_count || 1,
-                    units_per_box: it.units_per_box || 1,
-                    quantity: it.quantity || 1,
-                    pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
-                    unit_price: it.unit_price || '',
-                    price_type: 'caja',
-                    wholesale_price: 0,
-                    box_price: 0,
-                    special_price: 0,
-                    sale_price: 0,
-                    warehouse_source: it.warehouse_source || 'ALMACEN',
-                    stock_now: it.current_stock_now || 0
-                  })));
-                }
+      const editDraft = readNoteDraft(buildNoteDraftKey(noteToEdit, null));
+      if (editDraft) {
+        setPendingEditDraft(editDraft);
+      }
+
+      if (noteToEdit.id) {
+        fetch(`/api/sales-notes/${noteToEdit.id}`)
+          .then(res => res.json())
+          .then(res => {
+            if (res.success && res.data) {
+              if (res.data.payments && Array.isArray(res.data.payments)) {
+                setExistingPayments(res.data.payments);
               }
-            })
-            .catch(err => console.error('Error fetching note details:', err));
-        }
+              if (res.data.delivery_date) {
+                setDeliveryDate(res.data.delivery_date);
+              }
+              if (res.data.updated_at) {
+                setLoadedUpdatedAt(res.data.updated_at);
+              }
+              if (res.data.items && res.data.items.length > 0) {
+                setOriginalEditItems(res.data.items);
+                setItems(res.data.items.map((it, idx) => ({
+                  id: it.id || Date.now() + idx,
+                  product_id: it.product_id,
+                  sku: it.sku || '',
+                  description: it.description || '',
+                  unit_med: it.unit_med || 'UNI',
+                  sale_mode: it.sale_mode || 'CAJA',
+                  boxes_count: it.boxes_count || 1,
+                  units_per_box: it.units_per_box || 1,
+                  quantity: it.quantity || 1,
+                  pieces_count: it.sale_mode === 'UNIDAD_SUELTA' ? Math.max(1, Math.round(Number(it.quantity || 0.5) * 12)) : 6,
+                  unit_price: it.unit_price || '',
+                  price_type: 'caja',
+                  wholesale_price: 0,
+                  box_price: 0,
+                  special_price: 0,
+                  sale_price: 0,
+                  warehouse_source: it.warehouse_source || 'ALMACEN',
+                  stock_now: it.current_stock_now || 0
+                })));
+              }
+            }
+          })
+          .catch(err => console.error('Error fetching note details:', err));
+      }
+    } else {
+      const openMode = initialNoteType || 'VENTA';
+      const openKey = buildNoteDraftKey(null, openMode);
+      const savedDraft = readNoteDraft(openKey);
+
+      if (savedDraft) {
+        const draftIsRestock = Boolean(savedDraft.isRestockMode);
+        const draftIsQuote = Boolean(savedDraft.isQuoteMode);
+        setIsRestockMode(draftIsRestock);
+        setIsQuoteMode(draftIsQuote);
+        setDispatchChannel(savedDraft.dispatchChannel || 'ALMACEN');
+        setAllowPendingArrival(false);
+        setRestockShift(savedDraft.restockShift || 'MAÑANA');
+        setSelectedCustomer(
+          savedDraft.selectedCustomer || (
+            draftIsRestock
+              ? { id: null, name: 'REPOSICIÓN TIENDA CENTRAL', phone: '', address: 'TIENDA CENTRAL', code: 'INTERNO' }
+              : null
+          )
+        );
+        setCustomerSearch('');
+        setIsCreatingCustomer(false);
+        const fallbackIso = defaultDate || getLocalDateIso();
+        setDate(savedDraft.date || fallbackIso);
+        setDeliveryDate(savedDraft.deliveryDate || savedDraft.date || fallbackIso);
+        setDueDate(savedDraft.dueDate || savedDraft.deliveryDate || fallbackIso);
+        setOriginalEditItems([]);
+        setLoadedUpdatedAt('');
+        setConcurrentConflict(null);
+        setMergeFeedback('');
+        setSellerName(savedDraft.sellerName || getActiveSessionUserName());
+        setDeliveryType(savedDraft.deliveryType || (draftIsRestock ? 'Reposición a Tienda' : 'A su tienda'));
+        setDestination(savedDraft.destination || '');
+        setDeliveryLocationUrl(savedDraft.deliveryLocationUrl || '');
+        setNotes(savedDraft.notes || '');
+        setErrorMessage('');
+        setItems(Array.isArray(savedDraft.items) && savedDraft.items.length > 0 ? savedDraft.items : []);
+        setExistingPayments([]);
+        setNewPayments(Array.isArray(savedDraft.newPayments) ? savedDraft.newPayments : []);
+        const clock = formatDraftClock(savedDraft.savedAt);
+        setDraftRestoredInfo({ count: savedDraft.validCount, time: clock, key: openKey });
+        setLastDraftSavedTime(clock);
       } else {
         const startAsRestock = initialNoteType === 'REPOSICION_TIENDA';
         const startAsQuote = initialNoteType === 'COTIZACION';
@@ -706,17 +911,92 @@ export default function NewSalesNoteModal({
           }
         ]);
       }
-
-      fetch('/api/customers')
-        .then(res => res.json())
-        .then(res => {
-          if (res.success && res.data) {
-            setCustomers(res.data);
-          }
-        })
-        .catch(err => console.error('Error fetching customers:', err));
     }
+
+    const readyTimer = setTimeout(() => {
+      draftReadyRef.current = true;
+    }, 150);
+
+    fetch('/api/customers')
+      .then(res => res.json())
+      .then(res => {
+        if (res.success && res.data) {
+          setCustomers(res.data);
+        }
+      })
+      .catch(err => console.error('Error fetching customers:', err));
+
+    return () => clearTimeout(readyTimer);
   }, [isOpen, noteToEdit, initialNoteType, initialCustomer, defaultDate]);
+
+  // Auto-guardado en vivo del borrador en este equipo (protege contra F5, cortes de internet o cierres accidentales)
+  useEffect(() => {
+    if (!isOpen || !draftReadyRef.current || isSubmitting) return;
+    if (pendingEditDraft) return;
+
+    const filledItems = items.filter(it => it && (it.product_id || String(it.sku || '').trim() || String(it.description || '').trim()));
+    if (filledItems.length === 0) return;
+
+    const now = Date.now();
+    try {
+      const snapshot = {
+        savedAt: now,
+        isRestockMode,
+        isQuoteMode,
+        dispatchChannel,
+        restockShift,
+        selectedCustomer,
+        date,
+        deliveryDate,
+        dueDate,
+        sellerName,
+        deliveryType,
+        destination,
+        deliveryLocationUrl,
+        notes,
+        items,
+        newPayments
+      };
+      localStorage.setItem(activeDraftKey, JSON.stringify(snapshot));
+      setLastDraftSavedTime(formatDraftClock(now));
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    isOpen,
+    isSubmitting,
+    pendingEditDraft,
+    activeDraftKey,
+    isRestockMode,
+    isQuoteMode,
+    dispatchChannel,
+    restockShift,
+    selectedCustomer,
+    date,
+    deliveryDate,
+    dueDate,
+    sellerName,
+    deliveryType,
+    destination,
+    deliveryLocationUrl,
+    notes,
+    items,
+    newPayments
+  ]);
+
+  // Alerta del navegador si intentan recargar (F5) o cerrar la pestaña con productos sin guardar
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const hasUnsavedProducts = items.some(it => it && (it.product_id || String(it.sku || '').trim() || String(it.description || '').trim()));
+    if (!hasUnsavedProducts) return undefined;
+
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isOpen, items]);
 
   // Filter customers for Step 1
   const filteredCustomers = useMemo(() => {
@@ -1579,6 +1859,9 @@ export default function NewSalesNoteModal({
           onNoteUpdated && onNoteUpdated(res.data);
         }
 
+        clearNoteDraft(activeDraftKey);
+        setDraftRestoredInfo(null);
+        setPendingEditDraft(null);
         onClose();
         return;
       }
@@ -1610,9 +1893,18 @@ export default function NewSalesNoteModal({
         onNoteCreated && onNoteCreated(res.data);
       }
 
+      clearNoteDraft(activeDraftKey);
+      setDraftRestoredInfo(null);
       onClose();
     } catch (err) {
-      setErrorMessage(err.message);
+      const msg = String(err?.message || '');
+      const isNetworkErr = /failed to fetch|networkerror|load failed|network/i.test(msg);
+      const countFilled = items.filter(it => it && (it.product_id || String(it.sku || '').trim() || String(it.description || '').trim())).length;
+      setErrorMessage(
+        isNetworkErr
+          ? `Sin conexión a internet: tu borrador (${countFilled} producto${countFilled === 1 ? '' : 's'}) está guardado en este equipo. Cuando vuelva la señal, presiona Guardar de nuevo.`
+          : msg
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -1670,6 +1962,15 @@ export default function NewSalesNoteModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {lastDraftSavedTime && (
+              <span
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold"
+                title="Tu lista se guarda automáticamente en este equipo para que no se pierda si recargas o se va el internet"
+              >
+                <Check size={11} />
+                <span>Borrador {lastDraftSavedTime}</span>
+              </span>
+            )}
             {noteToEdit && onOpenPrintNote && (
               <button
                 type="button"
@@ -1686,6 +1987,68 @@ export default function NewSalesNoteModal({
             </button>
           </div>
         </div>
+
+        {/* Banner de Borrador Recuperado Automáticamente (para notas nuevas) */}
+        {draftRestoredInfo && (
+          <div className="px-3.5 py-2 sm:px-5 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-300 dark:border-emerald-500/45 flex items-center justify-between gap-2 flex-wrap shrink-0">
+            <span className="text-[11px] sm:text-xs font-extrabold text-emerald-900 dark:text-emerald-200 inline-flex items-center gap-1.5">
+              <Check size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                Borrador recuperado automáticamente ({draftRestoredInfo.count} producto{draftRestoredInfo.count === 1 ? '' : 's'}
+                {draftRestoredInfo.time ? ` · guardado ${draftRestoredInfo.time}` : ''}) — No perdiste tu trabajo.
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => resetToFreshBlankNewNote(activeDraftMode)}
+              className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-300 dark:border-rose-500/40 text-[11px] font-black cursor-pointer shrink-0"
+            >
+              Descartar y empezar en blanco
+            </button>
+          </div>
+        )}
+
+        {/* Banner de Borrador Pendiente al Editar una Nota Existente */}
+        {pendingEditDraft && (
+          <div className="px-3.5 py-2 sm:px-5 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-300 dark:border-amber-500/45 flex items-center justify-between gap-2 flex-wrap shrink-0">
+            <span className="text-[11px] sm:text-xs font-extrabold text-amber-950 dark:text-amber-200 inline-flex items-center gap-1.5">
+              <AlertCircle size={14} className="text-amber-600 shrink-0" />
+              <span>
+                Tienes un borrador sin guardar de esta nota ({pendingEditDraft.validCount} producto{pendingEditDraft.validCount === 1 ? '' : 's'}
+                {pendingEditDraft.savedAt ? ` · ${formatDraftClock(pendingEditDraft.savedAt)}` : ''}).
+              </span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (Array.isArray(pendingEditDraft.items) && pendingEditDraft.items.length > 0) {
+                    setItems(pendingEditDraft.items);
+                  }
+                  if (pendingEditDraft.notes !== undefined) setNotes(pendingEditDraft.notes);
+                  if (pendingEditDraft.destination !== undefined) setDestination(pendingEditDraft.destination);
+                  if (pendingEditDraft.deliveryDate) setDeliveryDate(pendingEditDraft.deliveryDate);
+                  if (Array.isArray(pendingEditDraft.newPayments)) setNewPayments(pendingEditDraft.newPayments);
+                  setPendingEditDraft(null);
+                  setMergeFeedback('Borrador recuperado correctamente. Revisa y presiona Guardar.');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
+              >
+                Recuperar borrador
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearNoteDraft(activeDraftKey);
+                  setPendingEditDraft(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-600 text-[11px] font-extrabold cursor-pointer"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Modal Content: Step 1 vs Step 2 */}
         {!selectedCustomer ? (
