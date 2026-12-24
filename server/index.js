@@ -6309,6 +6309,491 @@ app.get('/api/audit-logs', (req, res) => {
 });
 
 // =============================================================================
+// REVISIÓN Y CONTEO FÍSICO DE STOCK (ALMACÉN + APROBACIÓN GERENCIAL)
+// =============================================================================
+
+app.get('/api/stock-audits', requireRoles('SUPER_ADMIN', 'ADMIN', 'ALMACEN'), (req, res) => {
+  try {
+    const audits = db.prepare(`
+      SELECT
+        sa.*,
+        COUNT(sai.id) AS total_items,
+        SUM(CASE WHEN sai.counted_total IS NOT NULL THEN 1 ELSE 0 END) AS counted_items,
+        SUM(CASE WHEN sai.item_status = 'CUADRA' THEN 1 ELSE 0 END) AS match_items,
+        SUM(CASE WHEN sai.item_status = 'DIFERENCIA' THEN 1 ELSE 0 END) AS diff_items,
+        SUM(CASE WHEN sai.item_status = 'RECONTAR' THEN 1 ELSE 0 END) AS recount_items,
+        SUM(CASE WHEN sai.item_status = 'PENDIENTE' THEN 1 ELSE 0 END) AS pending_items,
+        SUM(CASE WHEN sai.item_status = 'APROBADO' AND ABS(COALESCE(sai.applied_diff, 0)) > 0.0001 THEN 1 ELSE 0 END) AS adjusted_items
+      FROM stock_audits sa
+      LEFT JOIN stock_audit_items sai ON sai.audit_id = sa.id
+      GROUP BY sa.id
+      ORDER BY
+        CASE sa.status
+          WHEN 'PENDIENTE_APROBACION' THEN 1
+          WHEN 'RECONTAR' THEN 2
+          WHEN 'EN_CONTEO' THEN 3
+          WHEN 'APROBADO' THEN 4
+          ELSE 5
+        END,
+        sa.id DESC
+      LIMIT 80
+    `).all();
+
+    res.json({ success: true, data: audits });
+  } catch (err) {
+    console.error('Error listing stock audits:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/stock-audits/:id', requireRoles('SUPER_ADMIN', 'ADMIN', 'ALMACEN'), (req, res) => {
+  try {
+    const auditId = Number(req.params.id);
+    const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(auditId);
+    if (!audit) {
+      return res.status(404).json({ success: false, error: 'Revisión de stock no encontrada.' });
+    }
+
+    const committedMap = getCommittedDeliveryMap();
+    const rawItems = db.prepare(`
+      SELECT
+        sai.*,
+        p.current_stock AS live_stock,
+        p.warehouse AS warehouse_name,
+        p.customs_policy AS customs_policy
+      FROM stock_audit_items sai
+      LEFT JOIN products p ON p.id = sai.product_id
+      WHERE sai.audit_id = ?
+      ORDER BY sai.id ASC
+    `).all(auditId);
+
+    const items = rawItems.map(it => ({
+      ...it,
+      live_stock: it.live_stock !== null && it.live_stock !== undefined ? Number(it.live_stock) : Number(it.system_stock || 0),
+      live_committed: committedMap.get(Number(it.product_id)) || 0
+    }));
+
+    res.json({ success: true, data: { ...audit, items } });
+  } catch (err) {
+    console.error('Error loading stock audit detail:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/stock-audits', requireRoles('SUPER_ADMIN', 'ADMIN', 'ALMACEN'), (req, res) => {
+  try {
+    const {
+      title,
+      scope_type = 'MARCA',
+      scope_value = '',
+      product_ids = [],
+      only_in_stock = true,
+      limit_count = 35,
+      notes = ''
+    } = req.body || {};
+
+    const actorName = (req.user?.name || 'USUARIO').toUpperCase();
+    const committedMap = getCommittedDeliveryMap();
+    let selectedProducts = [];
+
+    if (scope_type === 'MANUAL') {
+      const cleanIds = Array.isArray(product_ids)
+        ? [...new Set(product_ids.map(id => Number(id)).filter(n => Number.isInteger(n) && n > 0))]
+        : [];
+      if (cleanIds.length === 0) {
+        return res.status(400).json({ success: false, error: 'Selecciona al menos un producto para revisar.' });
+      }
+      const placeholders = cleanIds.map(() => '?').join(',');
+      selectedProducts = db.prepare(`
+        SELECT id, sku, name, brand, unit, units_per_box, current_stock
+        FROM products
+        WHERE id IN (${placeholders})
+      `).all(...cleanIds);
+    } else if (scope_type === 'MARCA') {
+      const brandVal = String(scope_value || '').trim();
+      if (!brandVal) {
+        return res.status(400).json({ success: false, error: 'Selecciona una marca para la revisión.' });
+      }
+      const stockFilter = only_in_stock ? 'AND COALESCE(current_stock, 0) > 0' : '';
+      selectedProducts = db.prepare(`
+        SELECT id, sku, name, brand, unit, units_per_box, current_stock
+        FROM products
+        WHERE UPPER(TRIM(COALESCE(brand, ''))) = UPPER(TRIM(?))
+          ${stockFilter}
+      `).all(brandVal);
+    } else if (scope_type === 'TOP_MOVIMIENTO') {
+      const maxLim = Math.min(120, Math.max(5, parseInt(limit_count, 10) || 35));
+      selectedProducts = db.prepare(`
+        SELECT
+          p.id, p.sku, p.name, p.brand, p.unit, p.units_per_box, p.current_stock,
+          COALESCE(m.mov_cnt, 0) + COALESCE(p.weekly_sales, 0) AS activity_score
+        FROM products p
+        LEFT JOIN (
+          SELECT product_id, COUNT(*) AS mov_cnt
+          FROM inventory_movements
+          WHERE date >= date('now', '-30 days')
+          GROUP BY product_id
+        ) m ON m.product_id = p.id
+        WHERE COALESCE(p.current_stock, 0) > 0 OR COALESCE(m.mov_cnt, 0) > 0
+        ORDER BY activity_score DESC, p.current_stock DESC
+        LIMIT ?
+      `).all(maxLim);
+    } else {
+      // CON_STOCK
+      const maxLim = Math.min(400, Math.max(10, parseInt(limit_count, 10) || 150));
+      selectedProducts = db.prepare(`
+        SELECT id, sku, name, brand, unit, units_per_box, current_stock
+        FROM products
+        WHERE COALESCE(current_stock, 0) > 0
+        ORDER BY brand ASC, name ASC
+        LIMIT ?
+      `).all(maxLim);
+    }
+
+    if (selectedProducts.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No se encontraron productos para los criterios elegidos (prueba desmarcando "Solo con stock" o elige otra marca).'
+      });
+    }
+
+    // Ordenar siempre por marca prioritaria y A-Z para facilitar el recorrido en almacén
+    const orderedProducts = sortRestockItemsForStorage(
+      selectedProducts.map(p => ({ ...p, product_id: p.id, description: p.name }))
+    );
+
+    const createAuditTx = db.transaction(() => {
+      const lastAudit = db.prepare('SELECT id FROM stock_audits ORDER BY id DESC LIMIT 1').get();
+      const nextNum = (lastAudit ? Number(lastAudit.id) : 0) + 1;
+      const auditCode = `REV-${String(nextNum).padStart(3, '0')}`;
+      const boliviaNow = getBoliviaNow();
+
+      const autoTitle = String(title || '').trim() || (
+        scope_type === 'MARCA'
+          ? `Revisión ${String(scope_value).toUpperCase()} (${boliviaNow.date})`
+          : scope_type === 'TOP_MOVIMIENTO'
+            ? `Conteo Rápido Más Movidos (${boliviaNow.date})`
+            : scope_type === 'MANUAL'
+              ? `Revisión Puntual (${orderedProducts.length} prod.)`
+              : `Revisión General con Stock (${boliviaNow.date})`
+      );
+
+      const resAudit = db.prepare(`
+        INSERT INTO stock_audits (
+          audit_code, title, scope_type, scope_value, blind_mode, status, created_by, notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 0, 'EN_CONTEO', ?, ?, ?, ?)
+      `).run(
+        auditCode,
+        autoTitle,
+        scope_type,
+        String(scope_value || ''),
+        actorName,
+        String(notes || '').trim(),
+        boliviaNow.timestamp,
+        boliviaNow.timestamp
+      );
+
+      const newAuditId = Number(resAudit.lastInsertRowid);
+      const insertItem = db.prepare(`
+        INSERT INTO stock_audit_items (
+          audit_id, product_id, sku, product_name, brand, unit, units_per_box,
+          system_stock, committed_units, item_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE')
+      `);
+
+      for (const p of orderedProducts) {
+        insertItem.run(
+          newAuditId,
+          p.id,
+          p.sku || 'S/C',
+          p.name || p.description || '',
+          p.brand || '',
+          p.unit || 'UNI',
+          Math.max(1, Number(p.units_per_box || 1)),
+          Math.max(0, Number(p.current_stock || 0)),
+          committedMap.get(Number(p.id)) || 0
+        );
+      }
+
+      return { id: newAuditId, audit_code: auditCode, title: autoTitle, total_items: orderedProducts.length };
+    });
+
+    const created = createAuditTx();
+    res.json({ success: true, data: created });
+  } catch (err) {
+    console.error('Error creating stock audit:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/stock-audits/:id/items/:itemId', requireRoles('SUPER_ADMIN', 'ADMIN', 'ALMACEN'), (req, res) => {
+  try {
+    const auditId = Number(req.params.id);
+    const itemId = Number(req.params.itemId);
+    const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(auditId);
+    if (!audit) return res.status(404).json({ success: false, error: 'Revisión no encontrada.' });
+    if (audit.status === 'APROBADO' || audit.status === 'CANCELADO') {
+      return res.status(400).json({ success: false, error: 'Esta revisión ya está cerrada y no puede modificarse.' });
+    }
+
+    const item = db.prepare('SELECT * FROM stock_audit_items WHERE id = ? AND audit_id = ?').get(itemId, auditId);
+    if (!item) return res.status(404).json({ success: false, error: 'Producto no encontrado en esta revisión.' });
+
+    const actorName = (req.user?.name || 'ALMACEN').toUpperCase();
+    const boliviaNow = getBoliviaNow();
+    const { mark_match, clear_count, counted_boxes, counted_loose, observation } = req.body || {};
+
+    // Usar stock actual en vivo como referencia si aún no fue aprobado
+    const prodNow = db.prepare('SELECT current_stock, units_per_box FROM products WHERE id = ?').get(item.product_id);
+    const sysStock = prodNow ? Math.max(0, Number(prodNow.current_stock || 0)) : Math.max(0, Number(item.system_stock || 0));
+    const upb = Math.max(1, Number(prodNow?.units_per_box || item.units_per_box || 1));
+
+    if (clear_count) {
+      db.prepare(`
+        UPDATE stock_audit_items
+        SET counted_boxes = NULL, counted_loose = NULL, counted_total = NULL,
+            difference = NULL, item_status = 'PENDIENTE', observation = ?, counted_by = NULL, counted_at = NULL
+        WHERE id = ?
+      `).run(String(observation || '').trim(), itemId);
+    } else if (mark_match) {
+      const fullBoxes = Math.floor(sysStock / upb);
+      const remLoose = Math.round((sysStock - fullBoxes * upb) * 10000) / 10000;
+      db.prepare(`
+        UPDATE stock_audit_items
+        SET system_stock = ?, counted_boxes = ?, counted_loose = ?, counted_total = ?,
+            difference = 0, item_status = 'CUADRA', observation = ?, counted_by = ?, counted_at = ?
+        WHERE id = ?
+      `).run(sysStock, fullBoxes, remLoose, sysStock, String(observation ?? item.observation ?? '').trim(), actorName, boliviaNow.timestamp, itemId);
+    } else {
+      const boxesVal = Math.max(0, parseFloat(counted_boxes || 0) || 0);
+      const looseVal = Math.max(0, parseFloat(counted_loose || 0) || 0);
+      const countedTotal = Math.round((boxesVal * upb + looseVal) * 10000) / 10000;
+      const diff = Math.round((countedTotal - sysStock) * 10000) / 10000;
+      const status = Math.abs(diff) < 0.001 ? 'CUADRA' : 'DIFERENCIA';
+
+      db.prepare(`
+        UPDATE stock_audit_items
+        SET system_stock = ?, counted_boxes = ?, counted_loose = ?, counted_total = ?,
+            difference = ?, item_status = ?, observation = ?, counted_by = ?, counted_at = ?
+        WHERE id = ?
+      `).run(sysStock, boxesVal, looseVal, countedTotal, diff, status, String(observation ?? item.observation ?? '').trim(), actorName, boliviaNow.timestamp, itemId);
+    }
+
+    db.prepare('UPDATE stock_audits SET updated_at = ? WHERE id = ?').run(boliviaNow.timestamp, auditId);
+    const updatedItem = db.prepare('SELECT * FROM stock_audit_items WHERE id = ?').get(itemId);
+    res.json({ success: true, data: updatedItem });
+  } catch (err) {
+    console.error('Error updating stock audit item:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/stock-audits/:id/submit', requireRoles('SUPER_ADMIN', 'ADMIN', 'ALMACEN'), (req, res) => {
+  try {
+    const auditId = Number(req.params.id);
+    const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(auditId);
+    if (!audit) return res.status(404).json({ success: false, error: 'Revisión no encontrada.' });
+    if (audit.status === 'APROBADO') {
+      return res.status(400).json({ success: false, error: 'Esta revisión ya fue aprobada.' });
+    }
+
+    const countedCnt = db.prepare('SELECT COUNT(*) AS c FROM stock_audit_items WHERE audit_id = ? AND counted_total IS NOT NULL').get(auditId).c;
+    if (countedCnt === 0) {
+      return res.status(400).json({ success: false, error: 'Cuenta al menos un producto antes de enviar la revisión para aprobación.' });
+    }
+
+    const actorName = (req.user?.name || 'ALMACEN').toUpperCase();
+    const boliviaNow = getBoliviaNow();
+    const notesVal = req.body?.notes !== undefined ? String(req.body.notes).trim() : audit.notes;
+
+    db.prepare(`
+      UPDATE stock_audits
+      SET status = 'PENDIENTE_APROBACION', submitted_by = ?, submitted_at = ?, notes = ?, updated_at = ?
+      WHERE id = ?
+    `).run(actorName, boliviaNow.timestamp, notesVal, boliviaNow.timestamp, auditId);
+
+    res.json({ success: true, message: `Revisión ${audit.audit_code} enviada para aprobación de Administración.` });
+  } catch (err) {
+    console.error('Error submitting stock audit:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/stock-audits/:id/recount', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) => {
+  try {
+    const auditId = Number(req.params.id);
+    const { item_ids = [], admin_notes = '' } = req.body || {};
+    const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(auditId);
+    if (!audit) return res.status(404).json({ success: false, error: 'Revisión no encontrada.' });
+    if (audit.status === 'APROBADO') {
+      return res.status(400).json({ success: false, error: 'No se puede recontar una revisión ya aprobada.' });
+    }
+
+    const cleanIds = Array.isArray(item_ids)
+      ? item_ids.map(n => Number(n)).filter(n => Number.isInteger(n) && n > 0)
+      : [];
+    if (cleanIds.length === 0) {
+      return res.status(400).json({ success: false, error: 'Marca al menos un producto para mandar a recontar.' });
+    }
+
+    const boliviaNow = getBoliviaNow();
+    const recountTx = db.transaction(() => {
+      const markRecount = db.prepare(`
+        UPDATE stock_audit_items
+        SET item_status = 'RECONTAR'
+        WHERE id = ? AND audit_id = ?
+      `);
+      for (const iid of cleanIds) {
+        markRecount.run(iid, auditId);
+      }
+      db.prepare(`
+        UPDATE stock_audits
+        SET status = 'RECONTAR', admin_notes = ?, updated_at = ?
+        WHERE id = ?
+      `).run(String(admin_notes || '').trim(), boliviaNow.timestamp, auditId);
+    });
+    recountTx();
+
+    res.json({ success: true, message: `${cleanIds.length} producto(s) enviados de vuelta a Almacén para reconteo.` });
+  } catch (err) {
+    console.error('Error sending stock audit to recount:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/stock-audits/:id/approve', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) => {
+  try {
+    const auditId = Number(req.params.id);
+    const { approve_item_ids, admin_notes = '' } = req.body || {};
+    const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(auditId);
+    if (!audit) return res.status(404).json({ success: false, error: 'Revisión no encontrada.' });
+    if (audit.status === 'APROBADO') {
+      return res.status(400).json({ success: false, error: 'Esta revisión ya fue aprobada anteriormente.' });
+    }
+
+    const actorName = (req.user?.name || 'ADMIN').toUpperCase();
+    const boliviaNow = getBoliviaNow();
+    const allItems = db.prepare('SELECT * FROM stock_audit_items WHERE audit_id = ?').all(auditId);
+    const selectedSet = Array.isArray(approve_item_ids)
+      ? new Set(approve_item_ids.map(n => Number(n)))
+      : null;
+
+    const approveTx = db.transaction(() => {
+      const getProd = db.prepare('SELECT id, sku, current_stock, landed_cost, units_per_box FROM products WHERE id = ?');
+      const updateProd = db.prepare(`
+        UPDATE products
+        SET current_stock = ?, boxes_count = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `);
+      const insertMov = db.prepare(`
+        INSERT INTO inventory_movements (
+          product_id, type, quantity, unit_cost, unit_price, total_amount, gross_profit,
+          reference, party_name, payment_method, date, notes
+        ) VALUES (?, 'AJUSTE', ?, ?, 0, ?, 0, ?, ?, 'Auditoría Física', ?, ?)
+      `);
+      const markItemApproved = db.prepare(`
+        UPDATE stock_audit_items
+        SET item_status = 'APROBADO', applied_diff = ?, system_stock = ?
+        WHERE id = ?
+      `);
+      const markItemSkipped = db.prepare(`
+        UPDATE stock_audit_items
+        SET item_status = CASE WHEN item_status = 'CUADRA' THEN 'CUADRA' ELSE 'OMITIDO' END
+        WHERE id = ?
+      `);
+
+      let adjustedCount = 0;
+      let matchedCount = 0;
+
+      for (const it of allItems) {
+        if (it.counted_total === null || it.counted_total === undefined) {
+          markItemSkipped.run(it.id);
+          continue;
+        }
+        const shouldApply = selectedSet === null || selectedSet.has(Number(it.id));
+        if (!shouldApply) {
+          markItemSkipped.run(it.id);
+          continue;
+        }
+
+        const prod = getProd.get(it.product_id);
+        if (!prod) continue;
+
+        const liveStock = Math.max(0, Number(prod.current_stock || 0));
+        const countedTotal = Math.max(0, Number(it.counted_total || 0));
+        const delta = Math.round((countedTotal - liveStock) * 10000) / 10000;
+        const upb = Math.max(1, Number(prod.units_per_box || it.units_per_box || 1));
+
+        if (Math.abs(delta) >= 0.001) {
+          const newBoxes = Math.floor(countedTotal / upb);
+          updateProd.run(countedTotal, newBoxes, prod.id);
+          const cost = Number(prod.landed_cost || 0);
+          const totalVal = Math.round(delta * cost * 100) / 100;
+          const movNote = `Revisión ${audit.audit_code} aprobada por ${actorName} | Antes: ${liveStock} → Físico: ${countedTotal}${it.observation ? ` | Obs: ${it.observation}` : ''}`;
+
+          insertMov.run(
+            prod.id,
+            delta,
+            cost,
+            totalVal,
+            audit.audit_code,
+            `ALMACÉN (${it.counted_by || audit.submitted_by || 'CONTEO'})`,
+            boliviaNow.date,
+            movNote
+          );
+          adjustedCount += 1;
+        } else {
+          matchedCount += 1;
+        }
+
+        markItemApproved.run(delta, liveStock, it.id);
+      }
+
+      db.prepare(`
+        UPDATE stock_audits
+        SET status = 'APROBADO', approved_by = ?, approved_at = ?, admin_notes = ?, updated_at = ?
+        WHERE id = ?
+      `).run(actorName, boliviaNow.timestamp, String(admin_notes || audit.admin_notes || '').trim(), boliviaNow.timestamp, auditId);
+
+      logSecurityEvent(db, {
+        action: 'STOCK_AUDIT_APPROVED',
+        actorUser: req.user,
+        target: audit.audit_code,
+        ip: getClientIp(req),
+        details: { auditId, adjustedCount, matchedCount }
+      });
+
+      return { adjustedCount, matchedCount };
+    });
+
+    const summary = approveTx();
+    res.json({
+      success: true,
+      data: summary,
+      message: `Revisión ${audit.audit_code} aprobada: ${summary.adjustedCount} producto(s) ajustados en inventario y registrados en el Kardex.`
+    });
+  } catch (err) {
+    console.error('Error approving stock audit:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/stock-audits/:id', requireRoles('SUPER_ADMIN', 'ADMIN'), (req, res) => {
+  try {
+    const auditId = Number(req.params.id);
+    const audit = db.prepare('SELECT * FROM stock_audits WHERE id = ?').get(auditId);
+    if (!audit) return res.status(404).json({ success: false, error: 'Revisión no encontrada.' });
+    if (audit.status === 'APROBADO') {
+      return res.status(400).json({ success: false, error: 'No se puede eliminar una revisión ya aprobada (forma parte del historial de auditoría).' });
+    }
+    db.prepare('DELETE FROM stock_audits WHERE id = ?').run(auditId);
+    res.json({ success: true, message: `Revisión ${audit.audit_code} eliminada.` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// =============================================================================
 // UNIFIED PRODUCTION FRONTEND SERVING (Express serves Vite build from ../dist)
 // =============================================================================
 const __filename = fileURLToPath(import.meta.url);

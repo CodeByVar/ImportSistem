@@ -598,6 +598,54 @@ export function initDatabase() {
     }
   }
 
+  // Create Stock Audits (Revisiones y Conteos Físicos de Almacén con aprobación gerencial)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS stock_audits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      audit_code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      scope_type TEXT NOT NULL DEFAULT 'MARCA', -- 'MARCA' | 'TOP_MOVIMIENTO' | 'MANUAL' | 'CON_STOCK'
+      scope_value TEXT DEFAULT '',
+      blind_mode INTEGER NOT NULL DEFAULT 0, -- 0 = Almacén ve stock del sistema para comparar y cuadrar
+      status TEXT NOT NULL DEFAULT 'EN_CONTEO', -- 'EN_CONTEO' | 'PENDIENTE_APROBACION' | 'RECONTAR' | 'APROBADO' | 'CANCELADO'
+      created_by TEXT NOT NULL,
+      submitted_by TEXT,
+      submitted_at TEXT,
+      approved_by TEXT,
+      approved_at TEXT,
+      notes TEXT DEFAULT '',
+      admin_notes TEXT DEFAULT '',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_audit_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      audit_id INTEGER NOT NULL REFERENCES stock_audits(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      sku TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      brand TEXT DEFAULT '',
+      unit TEXT DEFAULT 'UNI',
+      units_per_box REAL NOT NULL DEFAULT 1,
+      system_stock REAL NOT NULL DEFAULT 0,
+      committed_units REAL NOT NULL DEFAULT 0,
+      counted_boxes REAL,
+      counted_loose REAL,
+      counted_total REAL,
+      difference REAL,
+      item_status TEXT NOT NULL DEFAULT 'PENDIENTE', -- 'PENDIENTE' | 'CUADRA' | 'DIFERENCIA' | 'RECONTAR' | 'APROBADO' | 'OMITIDO'
+      observation TEXT DEFAULT '',
+      counted_by TEXT,
+      counted_at TEXT,
+      applied_diff REAL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_stock_audits_status ON stock_audits(status);
+    CREATE INDEX IF NOT EXISTS idx_stock_audit_items_audit ON stock_audit_items(audit_id);
+    CREATE INDEX IF NOT EXISTS idx_stock_audit_items_prod ON stock_audit_items(product_id);
+  `);
+
   // Automatically upgrade any legacy plaintext PINs to cryptographic scrypt hashes
   migratePlaintextPins(db);
 

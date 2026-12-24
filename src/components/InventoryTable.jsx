@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Search, 
   Download, 
@@ -16,11 +16,13 @@ import {
   Check,
   FileCheck,
   Calendar,
-  X
+  X,
+  ClipboardCheck
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
 import { smartSearchProducts } from '../utils/productSearch';
 import PriceAdjustmentModal from './PriceAdjustmentModal';
+import StockAuditModal from './StockAuditModal';
 
 export default function InventoryTable({ 
   products = [], 
@@ -32,13 +34,29 @@ export default function InventoryTable({
 }) {
   const [activeSubTab, setActiveSubTab] = useState('CATALOG'); // 'CATALOG' | 'POLICIES' | 'COSTS'
   const [isPriceAdjustmentOpen, setIsPriceAdjustmentOpen] = useState(false);
+  const [isStockAuditOpen, setIsStockAuditOpen] = useState(false);
+  const [pendingAuditsCount, setPendingAuditsCount] = useState(0);
   const [copiedPolicyId, setCopiedPolicyId] = useState(null);
 
   // ——— Flags de visibilidad según rol ———
   const canSeeCosts  = ['SUPER_ADMIN', 'ADMIN'].includes(userRole);
+  const canAuditStock = ['SUPER_ADMIN', 'ADMIN', 'ALMACEN'].includes(userRole);
   const canSeePrices = ['SUPER_ADMIN', 'ADMIN', 'VENTAS', 'CAJA'].includes(userRole);
   const canSeeWholesaleOnly = userRole === 'ALMACEN';
   const isAlmacen    = userRole === 'ALMACEN';
+
+  useEffect(() => {
+    if (!canAuditStock) return;
+    fetch('/api/stock-audits')
+      .then(r => r.json())
+      .then(res => {
+        if (res.success && Array.isArray(res.data)) {
+          const active = res.data.filter(a => a.status !== 'APROBADO' && a.status !== 'CANCELADO');
+          setPendingAuditsCount(active.length);
+        }
+      })
+      .catch(() => {});
+  }, [canAuditStock, isStockAuditOpen]);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('Todas');
@@ -306,6 +324,39 @@ export default function InventoryTable({
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {canAuditStock && (
+            <button
+              type="button"
+              onClick={() => setIsStockAuditOpen(true)}
+              className="btn btn-primary"
+              style={{
+                fontSize: '0.80rem',
+                padding: '8px 14px',
+                gap: '7px',
+                background: 'linear-gradient(135deg, #0B2241 0%, #153663 100%)',
+                borderColor: '#0B2241',
+                color: '#ffffff',
+                fontWeight: 800
+              }}
+              title="Iniciar o revisar conteos físicos de almacén contra el stock del sistema"
+            >
+              <ClipboardCheck size={15} />
+              <span>Revisión de Stock</span>
+              {pendingAuditsCount > 0 && (
+                <span style={{
+                  background: '#FF8C00',
+                  color: '#0D0D0D',
+                  borderRadius: '999px',
+                  padding: '1px 7px',
+                  fontSize: '0.70rem',
+                  fontWeight: 900
+                }}>
+                  {pendingAuditsCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {canSeeCosts && (
             <button 
               type="button"
@@ -1170,6 +1221,17 @@ export default function InventoryTable({
         isOpen={isPriceAdjustmentOpen}
         onClose={() => setIsPriceAdjustmentOpen(false)}
         onPricesAdjusted={() => {
+          if (onRefreshData) onRefreshData();
+        }}
+      />
+
+      {/* Modal de Revisión y Conteo Físico de Stock (Almacén + Aprobación Admin) */}
+      <StockAuditModal
+        isOpen={isStockAuditOpen}
+        onClose={() => setIsStockAuditOpen(false)}
+        products={products}
+        userRole={userRole}
+        onStockAdjusted={() => {
           if (onRefreshData) onRefreshData();
         }}
       />
